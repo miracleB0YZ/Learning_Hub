@@ -1,0 +1,73 @@
+@import "tailwindcss";
+
+/*
+ * MY LEARNING HUB design tokens.
+ * Modern academic, calm, readable. One identity across all learning areas:
+ * engineering leans on Academic Blue, languages on Secondary Green.
+ */
+@theme {
+  --color-canvas: #fafbfc;
+  --color-surface: #ffffff;
+  --color-navy: #173253;
+  --color-navy-soft: #24456d;
+  --color-blue: #2563eb;
+  --color-blue-soft: #eff4ff;
+  --color-green: #16a34a;
+  --color-green-soft: #edf8f1;
+  --color-ink: #172033;
+  --color-muted: #667085;
+  --color-line: #e5e7eb;
+  --color-danger: #b42318;
+  --color-danger-soft: #fef3f2;
+
+  --radius-card: 0.75rem;
+  --radius-control: 0.5rem;
+
+  --shadow-card: 0 1px 2px rgb(16 24 40 / 0.04), 0 1px 3px rgb(16 24 40 / 0.06);
+  --shadow-pop: 0 8px 24px rgb(16 24 40 / 0.12);
+
+  /*
+   * Latin text uses Inter; Thai uses Noto Sans Thai (both loaded with next/font).
+   * Japanese and Simplified Chinese fall back to high-quality system fonts on
+   * each platform, so CJK glyphs never render as boxes and no multi-megabyte
+   * CJK font is downloaded up front.
+   */
+  --font-sans:
+    var(--font-inter), var(--font-noto-thai), "Hiragino Sans", "Hiragino Kaku Gothic ProN",
+    "Yu Gothic UI", "Meiryo", "PingFang SC", "Microsoft YaHei", "Noto Sans JP", "Noto Sans SC",
+    "Noto Sans CJK JP", "Noto Sans CJK SC", "Leelawadee UI", "Thonburi", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", "Cascadia Code", Menlo, Consolas, monospace;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  line-height: 1.6;
+  text-rendering: optimizeLegibility;
+}
+
+/* Thai and CJK scripts need a little more vertical room to stay legible. */
+:lang(th),
+:lang(ja),
+:lang(zh) {
+  line-height: 1.8;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-blue);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

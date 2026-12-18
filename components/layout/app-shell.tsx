@@ -1,0 +1,222 @@
+"use client";
+
+import { GraduationCap, Menu, MoreHorizontal, X } from "lucide-react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { type ReactNode, Suspense, useEffect, useState } from "react";
+import { AccountMenu } from "@/components/auth/account-menu";
+import { AREA_NAV, isActive, MAIN_NAV, type NavItem } from "@/lib/navigation";
+
+function Brand() {
+  return (
+    <Link href="/" className="flex items-center gap-2.5 px-2">
+      <span className="flex size-8 items-center justify-center rounded-lg bg-navy text-white">
+        <GraduationCap className="size-4.5" aria-hidden />
+      </span>
+      <span className="leading-tight">
+        <span className="block text-sm font-semibold tracking-wide text-navy">MY LEARNING HUB</span>
+        <span className="block text-[11px] text-muted">Your Knowledge. Anywhere. Anytime.</span>
+      </span>
+    </Link>
+  );
+}
+
+function NavLink({ item, pathname, onNavigate }: { item: NavItem; pathname: string; onNavigate?: () => void }) {
+  const active = isActive(pathname, item.href);
+  const Icon = item.icon;
+  return (
+    <Link
+      href={item.href}
+      onClick={onNavigate}
+      aria-current={active ? "page" : undefined}
+      className={`flex items-center gap-3 rounded-[var(--radius-control)] px-3 py-2 text-sm transition-colors ${
+        active ? "bg-blue-soft font-medium text-navy" : "text-muted hover:bg-canvas hover:text-ink"
+      }`}
+    >
+      <Icon className={`size-4.5 shrink-0 ${active ? "text-blue" : ""}`} aria-hidden />
+      {item.label}
+    </Link>
+  );
+}
+
+/**
+ * The current path is only known at request time, so components that read it
+ * sit inside <Suspense>. The fallback renders the same links without an
+ * active highlight, which keeps the static shell instant.
+ */
+function NavContent({ onNavigate }: { onNavigate?: () => void }) {
+  return (
+    <Suspense fallback={<NavList pathname="" onNavigate={onNavigate} />}>
+      <CurrentNavList onNavigate={onNavigate} />
+    </Suspense>
+  );
+}
+
+function CurrentNavList({ onNavigate }: { onNavigate?: () => void }) {
+  return <NavList pathname={usePathname()} onNavigate={onNavigate} />;
+}
+
+function NavList({ pathname, onNavigate }: { pathname: string; onNavigate?: () => void }) {
+  return (
+    <nav aria-label="Main" className="flex flex-col gap-6">
+      <ul className="flex flex-col gap-0.5">
+        {MAIN_NAV.map((item) => (
+          <li key={item.href}>
+            <NavLink item={item} pathname={pathname} onNavigate={onNavigate} />
+          </li>
+        ))}
+      </ul>
+      <div>
+        <p className="px-3 pb-2 text-[11px] font-semibold uppercase tracking-wider text-muted">
+          Learning areas
+        </p>
+        <ul className="flex flex-col gap-0.5">
+          {AREA_NAV.map((item) => (
+            <li key={item.href}>
+              <NavLink item={item} pathname={pathname} onNavigate={onNavigate} />
+            </li>
+          ))}
+        </ul>
+      </div>
+    </nav>
+  );
+}
+
+function CurrentBottomNav({ onMore }: { onMore: () => void }) {
+  return <BottomNav pathname={usePathname()} onMore={onMore} />;
+}
+
+function BottomNav({ pathname, onMore }: { pathname: string; onMore: () => void }) {
+  const mobileItems = MAIN_NAV.filter((i) => i.mobilePrimary);
+  return (
+        <ul className="grid grid-cols-5">
+          {mobileItems.map((item) => {
+            const active = isActive(pathname, item.href);
+            const Icon = item.icon;
+            return (
+              <li key={item.href}>
+                <Link
+                  href={item.href}
+                  aria-current={active ? "page" : undefined}
+                  className={`flex h-14 flex-col items-center justify-center gap-0.5 text-[11px] ${
+                    active ? "font-medium text-blue" : "text-muted"
+                  }`}
+                >
+                  <Icon className="size-5" aria-hidden />
+                  {item.label.replace("My ", "").replace(" Center", "")}
+                </Link>
+              </li>
+            );
+          })}
+          <li>
+            <button
+              type="button"
+              onClick={onMore}
+              className="flex h-14 w-full flex-col items-center justify-center gap-0.5 text-[11px] text-muted"
+            >
+              <MoreHorizontal className="size-5" aria-hidden />
+              More
+            </button>
+          </li>
+        </ul>
+  );
+}
+
+export function AppShell({ children }: { children: ReactNode }) {
+  const [drawerOpen, setDrawerOpen] = useState(false);
+
+  // Close the drawer with Escape and lock background scroll while open.
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setDrawerOpen(false);
+    document.addEventListener("keydown", onKey);
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.body.style.overflow = previous;
+    };
+  }, [drawerOpen]);
+
+  const closeDrawer = () => setDrawerOpen(false);
+
+  return (
+    <div className="min-h-dvh">
+      {/* Desktop sidebar */}
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-line bg-surface lg:flex">
+        <div className="flex h-16 items-center border-b border-line px-3">
+          <Brand />
+        </div>
+        <div className="flex-1 overflow-y-auto p-3">
+          <NavContent />
+        </div>
+        <div className="border-t border-line p-3">
+          <AccountMenu />
+        </div>
+      </aside>
+
+      {/* Tablet and mobile top bar */}
+      <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-line bg-surface/95 px-3 backdrop-blur lg:hidden">
+        <button
+          type="button"
+          onClick={() => setDrawerOpen(true)}
+          className="flex size-10 items-center justify-center rounded-[var(--radius-control)] text-ink hover:bg-canvas"
+          aria-label="Open navigation"
+          aria-expanded={drawerOpen}
+          aria-controls="mobile-drawer"
+        >
+          <Menu className="size-5" aria-hidden />
+        </button>
+        <Brand />
+      </header>
+
+      {/* Navigation drawer (tablet and mobile) */}
+      {drawerOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="Navigation">
+          <button
+            type="button"
+            className="absolute inset-0 bg-ink/30"
+            aria-label="Close navigation"
+            onClick={closeDrawer}
+          />
+          <div
+            id="mobile-drawer"
+            className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col bg-surface shadow-[var(--shadow-pop)]"
+          >
+            <div className="flex h-14 items-center justify-between border-b border-line px-3">
+              <Brand />
+              <button
+                type="button"
+                onClick={closeDrawer}
+                className="flex size-10 items-center justify-center rounded-[var(--radius-control)] hover:bg-canvas"
+                aria-label="Close navigation"
+              >
+                <X className="size-5" aria-hidden />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-3">
+              <NavContent onNavigate={closeDrawer} />
+            </div>
+            <div className="border-t border-line p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+              <AccountMenu />
+            </div>
+          </div>
+        </div>
+      )}
+
+      <main className="pb-24 lg:pb-10 lg:pl-64">
+        <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">{children}</div>
+      </main>
+
+      {/* Mobile bottom navigation */}
+      <nav
+        aria-label="Quick"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] sm:hidden"
+      >
+        <Suspense fallback={<BottomNav pathname="" onMore={() => setDrawerOpen(true)} />}>
+          <CurrentBottomNav onMore={() => setDrawerOpen(true)} />
+        </Suspense>
+      </nav>
+    </div>
+  );
+}
