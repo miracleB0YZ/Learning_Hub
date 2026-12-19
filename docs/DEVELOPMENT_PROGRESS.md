@@ -1,5 +1,14 @@
 # Development progress
 
+## 2026-12-19: simpler sidebar and Continue Reading in the Study Reader
+
+| Task | Status | Verified by |
+|---|---|---|
+| Study Tools section | COMPLETE | Browser: collapsed by default, remembered, names the current page, every old address still opens. |
+| Continue Reading and Recently Read | COMPLETE | `npm run test:services`; browser: order, pages, no PDF request from the landing page. |
+| Open book kept while using other pages | COMPLETE | Browser, 64 checks with two devices, a phone and a tablet (emulated): same page, zoom and scroll after My Notes and after a refresh; newer progress from another device is never overwritten. |
+| Integration tests | NOT RUN | One type change; they need Docker. |
+
 ## 2026-12-19: sticky notes in the Study Reader
 
 | Task | Status | Verified by |

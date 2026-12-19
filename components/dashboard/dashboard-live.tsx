@@ -8,6 +8,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Section } from "@/components/ui/section";
 import { useAsync } from "@/lib/hooks/use-async";
 import { useDb } from "@/lib/hooks/use-db";
+import { readingPercent } from "@/lib/reader/position";
 import { listBoards } from "@/lib/services/boards";
 import { listDocuments } from "@/lib/services/documents";
 import { listRelationships } from "@/lib/services/knowledge";
@@ -68,14 +69,14 @@ function ContinueReading({ d }: { d: Data }) {
     );
   return (
     <ul className="grid gap-3 sm:grid-cols-2">
-      {d.reading.map(({ document, progress }) => {
-        const pct = document.page_count ? Math.round((progress.page / document.page_count) * 100) : null;
+      {d.reading.map(({ document, progress, openedAt }) => {
+        const pct = readingPercent(progress?.page, document.page_count);
         return (
           <li key={document.id}>
             <Link href={`/reader/${document.id}`} className="flex flex-col gap-1.5 rounded-[var(--radius-control)] border border-line p-3 hover:border-blue/40 hover:bg-canvas">
               <span className="line-clamp-1 text-sm font-medium text-ink">{document.title}</span>
               <span className="text-xs text-muted">
-                Page {progress.page}{document.page_count ? ` of ${document.page_count}` : ""} · {new Date(progress.client_updated_at).toLocaleDateString()}
+                {progress ? `Page ${progress.page}${document.page_count ? ` of ${document.page_count}` : ""}` : "No page saved yet"} · {new Date(openedAt).toLocaleDateString()}
               </span>
               {pct !== null && (
                 <span className="h-1 overflow-hidden rounded-full bg-line" aria-label={`${pct}% through`}>

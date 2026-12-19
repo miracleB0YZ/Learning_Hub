@@ -19,14 +19,14 @@ export interface NavItem {
   mobilePrimary?: boolean;
 }
 
+export const READER_HREF = "/reader";
+
 export const MAIN_NAV: readonly NavItem[] = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard, mobilePrimary: true },
   { href: "/library", label: "My Library", icon: Library, mobilePrimary: true },
-  { href: "/reader", label: "Study Reader", icon: BookOpen },
-  { href: "/review", label: "Review Center", icon: Repeat2, mobilePrimary: true },
+  { href: READER_HREF, label: "Study Reader", icon: BookOpen, mobilePrimary: true },
   { href: "/notes", label: "My Notes", icon: NotebookPen, mobilePrimary: true },
   { href: "/knowledge", label: "Knowledge Workspace", icon: BrainCircuit },
-  { href: "/progress", label: "Learning Progress", icon: TrendingUp },
 ];
 
 export const AREA_NAV: readonly NavItem[] = [
@@ -34,7 +34,18 @@ export const AREA_NAV: readonly NavItem[] = [
   { href: "/learn/languages", label: "Languages", icon: Languages },
 ];
 
+/** Shown in the collapsible "Study Tools" section. */
+export const TOOLS_NAV: readonly NavItem[] = [
+  { href: "/review", label: "Review Center", icon: Repeat2 },
+  { href: "/progress", label: "Learning Progress", icon: TrendingUp },
+];
+
 export function isActive(pathname: string, href: string): boolean {
   if (href === "/") return pathname === "/";
   return pathname === href || pathname.startsWith(`${href}/`);
+}
+
+/** Study Reader goes back to the book open in this tab; every other item has a fixed address. */
+export function navTarget(href: string, openBook: string | null): string {
+  return href === READER_HREF && openBook ? `${READER_HREF}/${openBook}` : href;
 }

@@ -40,3 +40,10 @@ test("exit goes back only when the previous entry is the origin, and falls back 
   assert.deepEqual(exitPlan(null, "/library/d1"), { url: "/library", method: "replace" });
   assert.deepEqual(exitPlan("https://evil.test", null), { url: "/library", method: "replace" });
 });
+
+test("returning to an open book from the menu keeps where it was opened from", () => {
+  assert.equal(open({ previous: "/notes", resumed: true, stored: "/library" }), "/library");
+  // From the book's edit page: Exit must not lead back to it.
+  assert.equal(open({ previous: "/library/d1", resumed: true, stored: "/library" }), "/library");
+  assert.equal(open({ previous: "/library/d1", resumed: true }), null);
+});
