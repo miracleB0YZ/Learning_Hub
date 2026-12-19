@@ -19,3 +19,9 @@ for (const dir of ["cmaps", "standard_fonts", "wasm", "iccs"]) {
   if (existsSync(join(pdfjsDir, dir))) cpSync(join(pdfjsDir, dir), join(out, dir), { recursive: true });
 }
 console.log(`Copied PDF.js ${version} assets to public/pdfjs/`);
+
+// SQLite for reading Anki packages in the browser (lib/anki/worker.ts).
+const sqlOut = join(process.cwd(), "public", "sqljs");
+mkdirSync(sqlOut, { recursive: true });
+cpSync(join(dirname(require.resolve("sql.js")), "sql-wasm-browser.wasm"), join(sqlOut, "sql-wasm-browser.wasm"));
+console.log("Copied SQLite to public/sqljs/");

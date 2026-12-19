@@ -1,0 +1,256 @@
+{
+ "notes": 18,
+ "cards": [
+  {
+   "guid": "w/F:j?}br1",
+   "ord": 0,
+   "type": "Basic",
+   "deck": "Japanese::Vocabulary",
+   "q": "猫 <b>neko</b>",
+   "a": "猫 <b>neko</b>\n\n<hr id=answer>\n\ncat<br><i>animal</i>[anki:play:a:0]<img src=\"red.png\">",
+   "tags": [
+    "animals",
+    "jlpt::n5"
+   ]
+  },
+  {
+   "guid": "NYQjwO<9Y9",
+   "ord": 0,
+   "type": "Basic",
+   "deck": "Japanese::Vocabulary",
+   "q": "<img src=\"図 1 (a).png\"> which picture?",
+   "a": "<img src=\"図 1 (a).png\"> which picture?\n\n<hr id=answer>\n\nblue [anki:play:a:0]",
+   "tags": [
+    "jlpt::n5"
+   ]
+  },
+  {
+   "guid": "lRk(++0#P+",
+   "ord": 0,
+   "type": "Basic",
+   "deck": "Japanese::Vocabulary",
+   "q": "Percent name",
+   "a": "Percent name\n\n<hr id=answer>\n\n<img src=\"50%25%20it's.png\">",
+   "tags": []
+  },
+  {
+   "guid": "c$s{nYDk~l",
+   "ord": 0,
+   "type": "Basic",
+   "deck": "Japanese::Vocabulary",
+   "q": "List &amp; entities &lt;tag&gt; * _ $5 [[x]]",
+   "a": "List &amp; entities &lt;tag&gt; * _ $5 [[x]]\n\n<hr id=answer>\n\n<ul><li>one</li><li><b>two</b></li></ul><ol><li>first</li><li>second</li></ol><div>line A</div><div>line B</div>",
+   "tags": []
+  },
+  {
+   "guid": "fMP7KqJsu[",
+   "ord": 0,
+   "type": "Basic",
+   "deck": "Japanese::Vocabulary",
+   "q": "Missing media",
+   "a": "Missing media\n\n<hr id=answer>\n\ngone [anki:play:a:0]<img src=\"nope.png\">",
+   "tags": []
+  },
+  {
+   "guid": ">0{H9R}`G",
+   "ord": 0,
+   "type": "Basic",
+   "deck": "Japanese::Vocabulary",
+   "q": "Unsupported media",
+   "a": "Unsupported media\n\n<hr id=answer>\n\nsvg <img src=\"evil.svg\"> fake <img src=\"fake.png\">",
+   "tags": []
+  },
+  {
+   "guid": "b}r:>h[&n%",
+   "ord": 0,
+   "type": "Basic",
+   "deck": "Japanese::Vocabulary",
+   "q": "Hostile <script>alert(1)</script><img src=x onerror=alert(2)>",
+   "a": "Hostile <script>alert(1)</script><img src=x onerror=alert(2)>\n\n<hr id=answer>\n\n<a href=\"javascript:alert(3)\">click</a> <iframe src=\"https://evil.test\"></iframe><a href=\"https://example.com/a?b=1\">ok</a><img src=\"https://tracker.test/p.gif\">",
+   "tags": []
+  },
+  {
+   "guid": "gz>7U^1=wM",
+   "ord": 0,
+   "type": "Basic",
+   "deck": "Japanese::Vocabulary",
+   "q": "Maths \\(x^2 + y_1\\)",
+   "a": "Maths \\(x^2 + y_1\\)\n\n<hr id=answer>\n\n\\[E = mc^2\\] and H<sub>2</sub>O, 10<sup>3</sup>",
+   "tags": []
+  },
+  {
+   "guid": "wA@p2xy:ag",
+   "ord": 0,
+   "type": "Basic (and reversed card)",
+   "deck": "Japanese::Kanji",
+   "q": "犬<img src=\"reverse.png\">",
+   "a": "犬<img src=\"reverse.png\">\n\n<hr id=answer>\n\ndog",
+   "tags": [
+    "animals"
+   ]
+  },
+  {
+   "guid": "wA@p2xy:ag",
+   "ord": 1,
+   "type": "Basic (and reversed card)",
+   "deck": "Japanese::Kanji",
+   "q": "dog",
+   "a": "dog\n\n<hr id=answer>\n\n犬<img src=\"reverse.png\">",
+   "tags": [
+    "animals"
+   ]
+  },
+  {
+   "guid": "u9N1ZoK~UP",
+   "ord": 0,
+   "type": "Basic (optional reversed card)",
+   "deck": "Japanese::Kanji",
+   "q": "山",
+   "a": "山\n\n<hr id=answer>\n\nmountain",
+   "tags": []
+  },
+  {
+   "guid": "u9N1ZoK~UP",
+   "ord": 1,
+   "type": "Basic (optional reversed card)",
+   "deck": "Japanese::Kanji",
+   "q": "mountain",
+   "a": "mountain\n\n<hr id=answer>\n\n山",
+   "tags": []
+  },
+  {
+   "guid": "q}xtpv({4~",
+   "ord": 0,
+   "type": "Basic (optional reversed card)",
+   "deck": "Japanese::Kanji",
+   "q": "川",
+   "a": "川\n\n<hr id=answer>\n\nriver",
+   "tags": []
+  },
+  {
+   "guid": "q^1!FokYP&",
+   "ord": 0,
+   "type": "Basic (type in the answer)",
+   "deck": "Japanese::Kanji",
+   "q": "Type: water\n\n[[type:Back]]",
+   "a": "Type: water\n\n<hr id=answer>\n\n[[type:Back]]",
+   "tags": []
+  },
+  {
+   "guid": "o?V~I!h*+4",
+   "ord": 0,
+   "type": "Cloze",
+   "deck": "Japanese::Grammar",
+   "q": "私<span class=\"cloze\" data-cloze=\"は\" data-ordinal=\"1\">[...]</span>学生<span class=\"cloze-inactive\" data-ordinal=\"2\">です</span>。<span class=\"cloze\" data-cloze=\"Both\" data-ordinal=\"1\">[...]</span> hidden",
+   "a": "私<span class=\"cloze\" data-ordinal=\"1\">は</span>学生<span class=\"cloze-inactive\" data-ordinal=\"2\">です</span>。<span class=\"cloze\" data-ordinal=\"1\">Both</span> hidden<br>\nTopic particle",
+   "tags": [
+    "grammar"
+   ]
+  },
+  {
+   "guid": "o?V~I!h*+4",
+   "ord": 1,
+   "type": "Cloze",
+   "deck": "Japanese::Grammar",
+   "q": "私<span class=\"cloze-inactive\" data-ordinal=\"1\">は</span>学生<span class=\"cloze\" data-cloze=\"です\" data-ordinal=\"2\">[copula]</span>。<span class=\"cloze-inactive\" data-ordinal=\"1\">Both</span> hidden",
+   "a": "私<span class=\"cloze-inactive\" data-ordinal=\"1\">は</span>学生<span class=\"cloze\" data-ordinal=\"2\">です</span>。<span class=\"cloze-inactive\" data-ordinal=\"1\">Both</span> hidden<br>\nTopic particle",
+   "tags": [
+    "grammar"
+   ]
+  },
+  {
+   "guid": "A!)zHn]m!#",
+   "ord": 1,
+   "type": "Cloze",
+   "deck": "Japanese::Grammar",
+   "q": "Outer <span class=\"cloze-inactive\" data-ordinal=\"1\">one <span class=\"cloze\" data-cloze=\"two\" data-ordinal=\"2\">[...]</span> three</span> and \\( x^2 + 1\\)",
+   "a": "Outer <span class=\"cloze-inactive\" data-ordinal=\"1\">one <span class=\"cloze\" data-ordinal=\"2\">two</span> three</span> and \\( x^2 + 1\\)<br>\n",
+   "tags": []
+  },
+  {
+   "guid": "A!)zHn]m!#",
+   "ord": 2,
+   "type": "Cloze",
+   "deck": "Japanese::Grammar",
+   "q": "Outer <span class=\"cloze-inactive\" data-ordinal=\"1\">one <span class=\"cloze-inactive\" data-ordinal=\"2\">two</span> three</span> and \\( [...] + 1\\)",
+   "a": "Outer <span class=\"cloze-inactive\" data-ordinal=\"1\">one <span class=\"cloze-inactive\" data-ordinal=\"2\">two</span> three</span> and \\( x^2 + 1\\)<br>\n",
+   "tags": []
+  },
+  {
+   "guid": "A!)zHn]m!#",
+   "ord": 0,
+   "type": "Cloze",
+   "deck": "Japanese::Grammar",
+   "q": "Outer <span class=\"cloze\" data-cloze=\"one&#x20;&lt;span&#x20;class&#x3D;&quot;cloze&#x2D;inactive&quot;&#x20;data&#x2D;ordinal&#x3D;&quot;2&quot;&gt;two&lt;&#x2F;span&gt;&#x20;three\" data-ordinal=\"1\">[...]</span> and \\( x^2 + 1\\)",
+   "a": "Outer <span class=\"cloze\" data-ordinal=\"1\">one <span class=\"cloze-inactive\" data-ordinal=\"2\">two</span> three</span> and \\( x^2 + 1\\)<br>\n",
+   "tags": []
+  },
+  {
+   "guid": "y`=7N@0etq",
+   "ord": 2,
+   "type": "Cloze",
+   "deck": "Japanese::Grammar",
+   "q": "Only <span class=\"cloze\" data-cloze=\"third\" data-ordinal=\"3\">[...]</span> index",
+   "a": "Only <span class=\"cloze\" data-ordinal=\"3\">third</span> index<br>\n",
+   "tags": []
+  },
+  {
+   "guid": "x?%hRl}?;7",
+   "ord": 0,
+   "type": "Vocab Pro",
+   "deck": "Japanese",
+   "q": "<div class=\"w\">日本語</div>\n<a class=hint href=\"#\"\nonclick=\"this.style.display='none';\ndocument.getElementById('hint0109d37bf53dcc60').style.display='block';\nreturn false;\" draggable=false>\nNote</a>\n<div id=\"hint0109d37bf53dcc60\" class=hint style=\"display: none\">a <b>bold</b> note</div>\n",
+   "a": "<div class=\"w\">日本語</div>\n<a class=hint href=\"#\"\nonclick=\"this.style.display='none';\ndocument.getElementById('hint0109d37bf53dcc60').style.display='block';\nreturn false;\" draggable=false>\nNote</a>\n<div id=\"hint0109d37bf53dcc60\" class=hint style=\"display: none\">a <b>bold</b> note</div>\n<hr id=answer><ruby><rb>日本語</rb><rt>にほんご</rt></ruby><br>Japanese<br>Note: a bold note[anki:play:a:0]",
+   "tags": [
+    "pro"
+   ]
+  },
+  {
+   "guid": "x?%hRl}?;7",
+   "ord": 1,
+   "type": "Vocab Pro",
+   "deck": "Japanese",
+   "q": "Japanese<br>pro / Japanese / Recall<script>document.title=\"x\"</script>",
+   "a": "日本語 にほんご 日本語",
+   "tags": [
+    "pro"
+   ]
+  },
+  {
+   "guid": "ITa2_W3oo,",
+   "ord": 0,
+   "type": "Vocab Pro",
+   "deck": "Japanese",
+   "q": "<div class=\"w\">テスト</div><small>no reading</small>",
+   "a": "<div class=\"w\">テスト</div><small>no reading</small><hr id=answer><br>test",
+   "tags": []
+  },
+  {
+   "guid": "ITa2_W3oo,",
+   "ord": 1,
+   "type": "Vocab Pro",
+   "deck": "Japanese",
+   "q": "test<br> / Japanese / Recall<script>document.title=\"x\"</script>",
+   "a": "テスト  ",
+   "tags": []
+  },
+  {
+   "guid": "vw[^FWOUPP",
+   "ord": 1,
+   "type": "Image Occlusion",
+   "deck": "Japanese::Grammar",
+   "q": "<div>Diagram</div>\n<div style=\"display: none\"><div class=\"cloze-inactive\" data-ordinal=\"1\" data-shape=\"rect\" data-left=\".1\" data-top=\".1\" data-width=\".2\" data-height=\".2\" data-occludeInactive=\"1\" ></div><br><div class=\"cloze\" data-ordinal=\"2\" data-shape=\"rect\" data-left=\".5\" data-top=\".5\" data-width=\".2\" data-height=\".2\" data-occludeInactive=\"1\" ></div></div>\n<div id=\"err\"></div>\n<div id=\"image-occlusion-container\">\n    <img src=\"red.png\">\n    <canvas id=\"image-occlusion-canvas\"></canvas>\n</div>\n<script>\ntry {\n    anki.imageOcclusion.setup();\n} catch (exc) {\n    document.getElementById(\"err\").innerHTML = `Error loading image occlusion. Is your Anki version up to date?<br><br>${exc}`;\n}\n</script>\n",
+   "a": "<div>Diagram</div>\n<div style=\"display: none\"><div class=\"cloze-inactive\" data-ordinal=\"1\" data-shape=\"rect\" data-left=\".1\" data-top=\".1\" data-width=\".2\" data-height=\".2\" data-occludeInactive=\"1\" ></div><br><div class=\"cloze-highlight\" data-ordinal=\"2\" data-shape=\"rect\" data-left=\".5\" data-top=\".5\" data-width=\".2\" data-height=\".2\" data-occludeInactive=\"1\" ></div></div>\n<div id=\"err\"></div>\n<div id=\"image-occlusion-container\">\n    <img src=\"red.png\">\n    <canvas id=\"image-occlusion-canvas\"></canvas>\n</div>\n<script>\ntry {\n    anki.imageOcclusion.setup();\n} catch (exc) {\n    document.getElementById(\"err\").innerHTML = `Error loading image occlusion. Is your Anki version up to date?<br><br>${exc}`;\n}\n</script>\n\n<div><button id=\"toggle\">Toggle Masks</button></div>\n\n",
+   "tags": []
+  },
+  {
+   "guid": "vw[^FWOUPP",
+   "ord": 0,
+   "type": "Image Occlusion",
+   "deck": "Japanese::Grammar",
+   "q": "<div>Diagram</div>\n<div style=\"display: none\"><div class=\"cloze\" data-ordinal=\"1\" data-shape=\"rect\" data-left=\".1\" data-top=\".1\" data-width=\".2\" data-height=\".2\" data-occludeInactive=\"1\" ></div><br><div class=\"cloze-inactive\" data-ordinal=\"2\" data-shape=\"rect\" data-left=\".5\" data-top=\".5\" data-width=\".2\" data-height=\".2\" data-occludeInactive=\"1\" ></div></div>\n<div id=\"err\"></div>\n<div id=\"image-occlusion-container\">\n    <img src=\"red.png\">\n    <canvas id=\"image-occlusion-canvas\"></canvas>\n</div>\n<script>\ntry {\n    anki.imageOcclusion.setup();\n} catch (exc) {\n    document.getElementById(\"err\").innerHTML = `Error loading image occlusion. Is your Anki version up to date?<br><br>${exc}`;\n}\n</script>\n",
+   "a": "<div>Diagram</div>\n<div style=\"display: none\"><div class=\"cloze-highlight\" data-ordinal=\"1\" data-shape=\"rect\" data-left=\".1\" data-top=\".1\" data-width=\".2\" data-height=\".2\" data-occludeInactive=\"1\" ></div><br><div class=\"cloze-inactive\" data-ordinal=\"2\" data-shape=\"rect\" data-left=\".5\" data-top=\".5\" data-width=\".2\" data-height=\".2\" data-occludeInactive=\"1\" ></div></div>\n<div id=\"err\"></div>\n<div id=\"image-occlusion-container\">\n    <img src=\"red.png\">\n    <canvas id=\"image-occlusion-canvas\"></canvas>\n</div>\n<script>\ntry {\n    anki.imageOcclusion.setup();\n} catch (exc) {\n    document.getElementById(\"err\").innerHTML = `Error loading image occlusion. Is your Anki version up to date?<br><br>${exc}`;\n}\n</script>\n\n<div><button id=\"toggle\">Toggle Masks</button></div>\n\n",
+   "tags": []
+  }
+ ]
+}

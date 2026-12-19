@@ -1,6 +1,6 @@
 "use client";
 
-import { FolderPlus, Layers, Play, Plus, RotateCcw } from "lucide-react";
+import { Download, FolderPlus, Layers, Play, Plus, RotateCcw } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { InlineError } from "@/components/data/states";
@@ -10,14 +10,17 @@ import { Dialog } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Label, TextInput } from "@/components/ui/fields";
 import { Section } from "@/components/ui/section";
+import { useAsync } from "@/lib/hooks/use-async";
 import { useDb } from "@/lib/hooks/use-db";
 import { type ReviewData, useReviewData, useStartStudy } from "@/lib/hooks/use-review-data";
 import { ratingCounts, studyMs } from "@/lib/review/analytics";
 import { addDays } from "@/lib/review/day";
+import { type DeckNode, deckTree, flatten } from "@/lib/review/deck-tree";
 import { DEFAULT_CONFIG, type Preset, selectCards } from "@/lib/review/select";
 import { adjustmentsFor, type ReviewSettings } from "@/lib/review/settings";
 import { cardsOnDay, countBy, eventsOn, type Filter, forecast, formatDuration, groupCounts, matchesFilter, NO_FILTER, planDay } from "@/lib/review/workload";
-import { createDeck, saveReviewSettings, saveSession } from "@/lib/services/review";
+import { undoImport, unfinishedImports } from "@/lib/services/anki-import";
+import { createDeck, type Deck, saveReviewSettings, saveSession } from "@/lib/services/review";
 import { RatingBars } from "./bar-chart";
 import { FilterBar, scopeLabel, useNames } from "./filters";
 import { DataTable, Notice, ReviewShell, Stat } from "./review-shell";
@@ -32,6 +35,7 @@ export function ReviewCenter() {
       data={data}
       actions={
         <>
+          <LinkButton variant="secondary" href="/review/import"><Download className="size-4" aria-hidden /> Import Anki</LinkButton>
           <Button variant="secondary" onClick={() => setNewDeckOpen(true)}><FolderPlus className="size-4" aria-hidden /> New deck</Button>
           <LinkButton href="/review/cards/new"><Plus className="size-4" aria-hidden /> New card</LinkButton>
         </>
@@ -39,9 +43,13 @@ export function ReviewCenter() {
     >
       {(d) => (
         <>
+          <UnfinishedImports onChange={data.reload} />
           {d.cards.length === 0 ? (
             <EmptyState icon={Layers} title="No flashcards yet" description="Create a card, or make cards from highlights in the Study Reader. Your daily plan, forecast and statistics start from there.">
-              <LinkButton href="/review/cards/new" size="sm"><Plus className="size-4" aria-hidden /> Create a card</LinkButton>
+              <div className="flex flex-wrap justify-center gap-2">
+                <LinkButton href="/review/cards/new" size="sm"><Plus className="size-4" aria-hidden /> Create a card</LinkButton>
+                <LinkButton href="/review/import" size="sm" variant="secondary"><Download className="size-4" aria-hidden /> Import Anki</LinkButton>
+              </div>
             </EmptyState>
           ) : (
             <Dashboard data={d} reload={data.reload} />
@@ -224,27 +232,95 @@ function Dashboard({ data, reload }: { data: ReviewData; reload: () => Promise<v
   );
 }
 
+/** An import that was interrupted, so a half-filled deck is never taken for a finished one. */
+function UnfinishedImports({ onChange }: { onChange: () => Promise<void> }) {
+  const db = useDb()!;
+  // Quiet when it fails: the rest of the Review Center doesn't depend on it.
+  const list = useAsync(() => unfinishedImports(db).catch(() => []), [db]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (!list.data?.length) return null;
+  return (
+    <div className="mb-6 flex flex-col gap-3">
+      <InlineError message={error} />
+      {list.data.map((i) => (
+        <Notice key={i.id} tone="warn">
+          <p className="flex-1">
+            <strong className="text-ink">The import of {i.file_name} isn&apos;t finished.</strong> {i.saved} of {i.total_cards} cards are saved. Choose the same file again to add the rest, or undo it. Undoing keeps cards you have studied or edited.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <LinkButton size="sm" href="/review/import">Continue</LinkButton>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                setError(null);
+                try {
+                  await undoImport(db, i.id);
+                  await Promise.all([list.reload(), onChange()]);
+                } catch (e) {
+                  setError(e instanceof Error ? e.message : "The import could not be undone.");
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              {busy ? "Undoing…" : "Undo import"}
+            </Button>
+          </div>
+        </Notice>
+      ))}
+    </div>
+  );
+}
+
 function Decks({ data }: { data: ReviewData }) {
   const names = useNames(data);
   const study = useStartStudy();
   if (!data.decks.length) return null;
+  // Studying a deck includes the decks under it.
+  const studyButton = (node: DeckNode<Deck>, short = false) => {
+    const config = { ...DEFAULT_CONFIG, deckIds: flatten(node).map((n) => n.deck.id) };
+    const n = selectCards(data.cards, config, data.context).cards.length;
+    return (
+      <Button size="sm" variant="secondary" disabled={study.busy || n === 0} onClick={() => void study.start(data, config, node.deck.name)} aria-label={`Study ${node.deck.name} (${n})`}>
+        <Play className="size-3.5" aria-hidden /> {short ? n : `Study (${n})`}
+      </Button>
+    );
+  };
   return (
     <section className="mt-8">
       <h2 className="mb-3 text-base font-semibold text-ink">Decks</h2>
       <InlineError message={study.error} />
       <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {data.decks.map((d) => {
-          const config = { ...DEFAULT_CONFIG, deckIds: [d.id] };
-          const n = selectCards(data.cards, config, data.context).cards.length;
+        {deckTree(data.decks).map((node) => {
+          const d = node.deck;
+          const below = flatten(node).slice(1);
+          const cards = d.cards + below.reduce((n, b) => n + b.deck.cards, 0);
           return (
-            <li key={d.id} className="flex flex-col rounded-[var(--radius-card)] border border-line bg-surface p-4">
-              <Link href={`/review/decks/${d.id}`} className="font-medium text-navy hover:text-blue">{d.name}</Link>
-              <p className="mt-0.5 text-xs text-muted">{d.cards} card{d.cards === 1 ? "" : "s"}{d.subject_id ? ` · ${names.subject(d.subject_id)}` : ""}</p>
+            <li key={d.id} className="flex min-w-0 flex-col rounded-[var(--radius-card)] border border-line bg-surface p-4">
+              <Link href={`/review/decks/${d.id}`} className="break-words font-medium text-navy hover:text-blue">{d.name}</Link>
+              <p className="mt-0.5 text-xs text-muted">{cards} card{cards === 1 ? "" : "s"}{below.length ? ` in ${below.length + 1} decks` : ""}{d.subject_id ? ` · ${names.subject(d.subject_id)}` : ""}</p>
               {d.description && <p className="mt-2 line-clamp-2 text-sm text-muted">{d.description}</p>}
               <div className="mt-3 flex gap-2">
-                <Button size="sm" variant="secondary" disabled={study.busy || n === 0} onClick={() => void study.start(data, config, d.name)}><Play className="size-3.5" aria-hidden /> Study ({n})</Button>
+                {studyButton(node)}
                 <LinkButton size="sm" variant="ghost" href={`/review/decks/${d.id}`}>Manage</LinkButton>
               </div>
+              {below.length > 0 && (
+                <ul className="mt-3 max-h-72 overflow-y-auto border-t border-line pt-2">
+                  {below.map((b) => (
+                    <li key={b.deck.id} className="flex items-center justify-between gap-2 py-1 text-sm" style={{ paddingLeft: `${Math.min(b.depth - 1, 4) * 0.9}rem` }}>
+                      <span className="min-w-0">
+                        <Link href={`/review/decks/${b.deck.id}`} className="block truncate text-navy hover:text-blue" title={b.deck.name}>{b.label}</Link>
+                        <span className="text-xs text-muted">{b.deck.cards} card{b.deck.cards === 1 ? "" : "s"}</span>
+                      </span>
+                      {studyButton(b, true)}
+                    </li>
+                  ))}
+                </ul>
+              )}
             </li>
           );
         })}

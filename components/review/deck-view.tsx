@@ -9,11 +9,13 @@ import { SubjectSelect } from "@/components/subjects/subject-select";
 import { Button, LinkButton } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
-import { Label, TextArea, TextInput } from "@/components/ui/fields";
+import { Chip, Label, TextArea, TextInput } from "@/components/ui/fields";
 import { useAsync, useDebouncedValue } from "@/lib/hooks/use-async";
 import { useDb } from "@/lib/hooks/use-db";
+import { cardText } from "@/lib/review/card-text";
 import { GRADES } from "@/lib/review/scheduler";
-import { cardHistory, deleteCard, deleteDeck, type Flashcard, listCards, listDecks, updateCard, updateDeck } from "@/lib/services/review";
+import { cardSource } from "@/lib/services/anki-import";
+import { CARD_LIST_LIMIT, cardHistory, deleteCard, deleteDeck, type Flashcard, listCards, listDecks, updateCard, updateDeck } from "@/lib/services/review";
 import { CardForm } from "./card-form";
 
 const STATE_LABEL = ["New", "Learning", "Review", "Relearning"];
@@ -24,8 +26,9 @@ export function DeckView({ deckId }: { deckId: string }) {
   const uid = useId();
   const [search, setSearch] = useState("");
   const q = useDebouncedValue(search, 250);
+  const [tag, setTag] = useState<string | null>(null);
   const deck = useAsync(async () => (db ? ((await listDecks(db)).find((d) => d.id === deckId) ?? null) : null), [db, deckId]);
-  const cards = useAsync(() => (db ? listCards(db, { deckId, search: q }) : Promise.resolve([])), [db, deckId, q]);
+  const cards = useAsync(() => (db ? listCards(db, { deckId, search: q, tag }) : Promise.resolve([])), [db, deckId, q, tag]);
   const [editing, setEditing] = useState<Flashcard | null>(null);
   const [history, setHistory] = useState<Flashcard | null>(null);
   const [deleting, setDeleting] = useState<Flashcard | null>(null);
@@ -64,15 +67,16 @@ export function DeckView({ deckId }: { deckId: string }) {
         <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden />
         <TextInput type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search cards" aria-label="Search cards" className="pl-9" />
       </div>
+      {tag && <p className="mb-3 text-sm text-muted">Cards tagged <Chip tone="blue" onRemove={() => setTag(null)}>{tag}</Chip></p>}
       <InlineError message={error} />
       {cards.status === "error" && <ErrorBlock message={cards.error} onRetry={cards.reload} />}
-      {cards.data && cards.data.length === 0 && <p className="text-sm text-muted">{q ? "No cards match." : "This deck has no cards yet."}</p>}
+      {cards.data && cards.data.length === 0 && <p className="text-sm text-muted">{q || tag ? "No cards match." : "This deck has no cards yet."}</p>}
       <ul className="flex flex-col gap-2">
         {(cards.data ?? []).map((c) => (
           <li key={c.id} className="flex items-start gap-3 rounded-[var(--radius-control)] border border-line bg-surface p-3">
             <div className="min-w-0 flex-1">
-              <p className="line-clamp-2 text-sm font-medium text-ink">{c.front}</p>
-              {c.back && <p className="line-clamp-1 text-sm text-muted">{c.back}</p>}
+              <p className="line-clamp-2 text-sm font-medium text-ink">{cardText(c.front, 300)}</p>
+              {c.back && <p className="line-clamp-1 text-sm text-muted">{cardText(c.back, 300)}</p>}
               <p className="mt-1 text-xs text-muted">
                 {c.review_states ? `${STATE_LABEL[c.review_states.fsrs_state] ?? "–"} · due ${new Date(c.review_states.due).toLocaleString()} · ${c.review_states.reps} review${c.review_states.reps === 1 ? "" : "s"}` : "No schedule"}
                 {c.source_document_id && (
@@ -82,6 +86,11 @@ export function DeckView({ deckId }: { deckId: string }) {
                   </>
                 )}
               </p>
+              {c.tags && c.tags.length > 0 && (
+                <p className="mt-1 flex flex-wrap gap-1">
+                  {c.tags.slice(0, 8).map((t) => <button key={t} type="button" onClick={() => setTag(t)} title={`Show cards tagged ${t}`}><Chip>{t}</Chip></button>)}
+                </p>
+              )}
             </div>
             <div className="flex shrink-0 gap-1">
               <IconBtn label="History" onClick={() => setHistory(c)}><History className="size-4" aria-hidden /></IconBtn>
@@ -91,6 +100,7 @@ export function DeckView({ deckId }: { deckId: string }) {
           </li>
         ))}
       </ul>
+      {cards.data && cards.data.length >= CARD_LIST_LIMIT && <p className="mt-3 text-sm text-muted">Showing the {CARD_LIST_LIMIT.toLocaleString("en")} newest cards. Search to find others.</p>}
 
       <Dialog open={Boolean(editing)} title="Edit card" onClose={() => setEditing(null)}>
         {editing && (
@@ -206,8 +216,9 @@ function CardHistory({ cardId }: { cardId: string }) {
   const h = useAsync(() => cardHistory(db, cardId), [db, cardId]);
   if (h.status === "loading") return <LoadingBlock rows={2} />;
   if (h.status === "error") return <ErrorBlock message={h.error} />;
-  if (h.data.length === 0) return <p className="text-sm text-muted">Not reviewed yet.</p>;
+  if (h.data.length === 0) return <><p className="text-sm text-muted">Not reviewed yet.</p><AnkiOrigin cardId={cardId} /></>;
   return (
+    <>
     <ul className="flex max-h-80 flex-col gap-1 overflow-y-auto text-sm">
       {h.data.map((r) => (
         <li key={r.id} className="flex justify-between gap-3 border-b border-line py-1.5">
@@ -217,6 +228,38 @@ function CardHistory({ cardId }: { cardId: string }) {
         </li>
       ))}
     </ul>
+    <AnkiOrigin cardId={cardId} />
+    </>
+  );
+}
+
+const ANKI_ANSWER = ["", "Again", "Hard", "Good", "Easy"];
+
+/** Where an imported card came from, with Anki's old schedule if it was kept. Information only. */
+function AnkiOrigin({ cardId }: { cardId: string }) {
+  const db = useDb()!;
+  const source = useAsync(() => cardSource(db, cardId).catch(() => null), [db, cardId]);
+  const s = source.data;
+  if (!s) return null;
+  const a = s.anki_schedule;
+  return (
+    <div className="mt-4 rounded-[var(--radius-control)] bg-canvas p-3 text-sm">
+      <p className="font-medium">Imported from Anki</p>
+      <p className="text-muted">{s.deck_name} · {s.note_type}, {s.template_name}</p>
+      {a && (
+        <>
+          <p className="mt-2">
+            In Anki: {a.state}{a.suspended ? ", suspended" : ""}, {a.reps} review{a.reps === 1 ? "" : "s"}, {a.lapses} lapse{a.lapses === 1 ? "" : "s"}{a.intervalDays ? `, interval ${a.intervalDays} days` : ""}{a.due ? `, due ${new Date(a.due).toLocaleDateString()}` : ""}.
+          </p>
+          {a.reviews.length > 0 && (
+            <ul className="mt-1 max-h-40 overflow-y-auto text-muted">
+              {a.reviews.toReversed().map(([at, ease], i) => <li key={i}>{new Date(at).toLocaleString()} · {ANKI_ANSWER[ease] ?? "Changed by hand"}</li>)}
+            </ul>
+          )}
+          <p className="mt-2 text-xs text-muted">For reference only. The schedule here starts fresh with FSRS-6.</p>
+        </>
+      )}
+    </div>
   );
 }
 

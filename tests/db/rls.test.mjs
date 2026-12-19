@@ -376,3 +376,137 @@ describe("sticky notes migration", () => {
     await as(OWNER, () => db.query("delete from notes"), { keep: true });
   });
 });
+
+describe("anki import migration", () => {
+  const DECK = "60000000-0000-4000-8000-000000000001";
+  const OTHER_DECK = "60000000-0000-4000-8000-000000000002";
+  const KEY = "a".repeat(64);
+  const card = (n, extra = {}) => {
+    const id = `61000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+    return {
+      id, deck_id: DECK, subject_id: null, front: `Q${n}`, back: "A", tags: ["t"], position: n, guid: `g${n}`, note_id: n, ord: 0, template: "Card 1", note_type: "Basic", deck_name: "D", source_tags: ["t"], schedule: null,
+      algorithm_version: "fsrs-6", parameter_set_id: "p", state: { cardId: id, state: 0, reps: 0, lapses: 0, stability: 0, difficulty: 0, lastReviewAt: null, dueAt: "2026-12-19T00:00:00Z" }, ...extra,
+    };
+  };
+  const importCards = (run, cards) => rows("select import_cards($1, $2) r", [run, JSON.stringify(cards)]).then((r) => r[0].r);
+  const start = (options = {}) => rows("insert into card_imports (package_key, file_name, total_cards, options) values ($1, 'd.apkg', 2, $2) returning id", [KEY, JSON.stringify(options)]).then((r) => r[0].id);
+  let run;
+
+  before(() =>
+    as(
+      OWNER,
+      async () => {
+        await db.query("insert into decks (id, name) values ($1, 'Anki')", [DECK]);
+        run = await start();
+        assert.deepEqual(await importCards(run, [card(1), card(2)]), { added: 2, existing: 0 });
+      },
+      { keep: true },
+    ),
+  );
+
+  test("imported cards are ordinary new cards, in Anki's order, without any review", async () => {
+    const r = await as(OWNER, () => rows("select f.front, f.tags, s.fsrs_state, s.reps, s.last_review from flashcards f join review_states s on s.card_id = f.id where f.deck_id = $1 order by f.created_at", [DECK]));
+    assert.deepEqual(r, [1, 2].map((n) => ({ front: `Q${n}`, tags: ["t"], fsrs_state: 0, reps: 0, last_review: null })));
+    assert.deepEqual(await as(OWNER, () => rows("select count(*)::int n from review_logs l join flashcards f on f.id = l.card_id where f.deck_id = $1", [DECK])), [{ n: 0 }]);
+  });
+
+  test("a batch is saved completely or not at all, and can be repeated", async () => {
+    await as(OWNER, async () => assert.deepEqual(await importCards(run, [card(1), card(2), card(3)]), { added: 1, existing: 2 }));
+    await assert.rejects(as(OWNER, () => importCards(run, [card(4), card(5, { front: "" })])), /check constraint/);
+    assert.equal((await as(OWNER, () => rows("select id from flashcards where front = 'Q4'"))).length, 0);
+  });
+
+  test("an import can't bring in a schedule or history", async () => {
+    for (const state of [{ state: 2 }, { reps: 3 }, { stability: 5 }, { lastReviewAt: "2026-01-01T00:00:00Z" }]) {
+      const c = card(9);
+      await assert.rejects(as(OWNER, () => importCards(run, [{ ...c, state: { ...c.state, ...state } }])), /must start as new/);
+    }
+  });
+
+  test("one unfinished import per file; a finished one takes no more cards", async () => {
+    await expectDenied(OWNER, "insert into card_imports (package_key, file_name, total_cards) values ($1, 'again', 1)", [KEY], /card_imports_unfinished_key/);
+    await assert.rejects(as(OWNER, async () => {
+      await db.query("update card_imports set status = 'complete' where id = $1", [run]);
+      await importCards(run, [card(6)]);
+    }), /no longer open/);
+  });
+
+  test("another account can't see, change, use or undo the import", async () => {
+    for (const t of ["card_imports", "card_sources", "card_media"]) {
+      assert.equal((await as(INTRUDER, () => rows(`select * from ${t}`))).length, 0, t);
+      await expectDenied("anon", `select * from ${t}`, []);
+    }
+    await expectDenied(INTRUDER, "select import_cards($1, '[]')", [run], /no longer open/);
+    await expectDenied(INTRUDER, "select update_imported_cards($1, '[]')", [run], /no longer open/);
+    await expectDenied(INTRUDER, "select undo_card_import($1)", [run], /unfinished import/);
+    assert.deepEqual(await as(INTRUDER, () => rows("select find_card_sources(array['g1']) r")), [{ r: [] }]);
+    // With an import of its own it still can't touch the owner's deck or cards.
+    await assert.rejects(as(INTRUDER, async () => importCards(await start(), [card(7)])), /violates/);
+    const own = await as(INTRUDER, async () => rows("select update_imported_cards($1, $2, true) r", [await start(), JSON.stringify([{ card_id: card(1).id, front: "x", back: "x", tags: null, source_tags: [] }])]));
+    assert.deepEqual(own, [{ r: { updated: 0, edited: 0 } }]);
+    await expectDenied(INTRUDER, "insert into card_sources (card_id, user_id, note_guid, card_ord, content_hash) values ($1, $2, 'x', 5, $3)", [card(1).id, INTRUDER, KEY]);
+    for (const call of ["import_cards(null, '[]')", "update_imported_cards(null, '[]')", "undo_card_import(null)", "find_card_sources('{}')", "unused_card_media()"]) await expectDenied("anon", `select ${call}`, [], /permission denied/);
+  });
+
+  test("updating replaces text, never a schedule, and skips cards edited here", async () => {
+    await as(OWNER, async () => {
+      await db.query("update review_states set reps = 4, stability = 9, fsrs_state = 2 where card_id = $1", [card(1).id]);
+      await db.query("update flashcards set back = 'mine' where id = $1", [card(2).id]);
+      const before = await rows("select * from review_states order by card_id");
+      const change = JSON.stringify([1, 2].map((n) => ({ card_id: card(n).id, front: `New ${n}`, back: "A", tags: null, source_tags: ["t"] })));
+      assert.deepEqual(await rows("select update_imported_cards($1, $2) r", [run, change]), [{ r: { updated: 1, edited: 1 } }]);
+      assert.deepEqual(await rows("select * from review_states order by card_id"), before);
+      assert.deepEqual(await rows("select front, back, tags from flashcards where deck_id = $1 order by front", [DECK]), [{ front: "New 1", back: "A", tags: ["t"] }, { front: "Q2", back: "mine", tags: ["t"] }]);
+      assert.deepEqual(await rows("select update_imported_cards($1, $2, true) r", [run, change]), [{ r: { updated: 2, edited: 0 } }]);
+    });
+  });
+
+  test("undoing keeps studied and edited cards, other decks, and everything not imported", async () => {
+    await as(OWNER, async () => {
+      await db.query("insert into decks (id, name) values ($1, 'Made by the import')", [OTHER_DECK]);
+      await db.query("update card_imports set deck_ids = array[$2::uuid, $3::uuid] where id = $1", [run, DECK, OTHER_DECK]);
+      await importCards(run, [card(3)]);
+      await db.query("insert into flashcards (deck_id, front, back) values ($1, 'made by hand', 'A')", [DECK]);
+      await db.query("update review_states set reps = 1 where card_id = $1", [card(1).id]);
+      await db.query("update flashcards set back = 'mine' where id = $1", [card(2).id]);
+      assert.deepEqual(await rows("select undo_card_import($1) r", [run]), [{ r: { removed: 1, kept: 2, more: false } }]);
+      assert.deepEqual((await rows("select front from flashcards where deck_id = $1 order by front", [DECK])).map((r) => r.front).sort(), ["Q1", "Q2", "made by hand"]);
+      assert.deepEqual(await rows("select name from decks where id in ($1, $2)", [DECK, OTHER_DECK]), [{ name: "Anki" }]);
+    });
+  });
+
+  test("a finished import can't be undone by mistake", async () => {
+    await assert.rejects(as(OWNER, async () => {
+      await db.query("update card_imports set status = 'complete' where id = $1", [run]);
+      await db.query("select undo_card_import($1)", [run]);
+    }), /unfinished import/);
+  });
+
+  test("the media bucket is private, per owner, and takes no pages or scripts", async () => {
+    const [b] = await rows("select public, file_size_limit::int size, allowed_mime_types types from storage.buckets where id = 'card-media'");
+    assert.deepEqual([b.public, b.size], [false, 20 * 1024 * 1024]);
+    assert.ok(b.types.every((t) => /^(?:image|audio|video)\//.test(t) && !t.includes("svg")));
+    const upload = "insert into storage.objects (bucket_id, name) values ('card-media', $1)";
+    await as(OWNER, () => db.query(upload, [`${OWNER}/a.png`]), { keep: true });
+    await expectDenied(INTRUDER, upload, [`${OWNER}/b.png`]);
+    await expectDenied("anon", upload, [`${OWNER}/c.png`]);
+    const read = "select name from storage.objects where bucket_id = 'card-media'";
+    assert.equal((await as(OWNER, () => rows(read))).length, 1);
+    assert.equal((await as(INTRUDER, () => rows(read))).length, 0);
+    assert.equal((await as(INTRUDER, () => rows("delete from storage.objects where bucket_id = 'card-media' returning name"))).length, 0);
+  });
+
+  test("unused media is listed only when no card shows it and no import is running", async () => {
+    const used = `${"1".repeat(64)}.png`, unused = `${"2".repeat(64)}.mp3`, pending = `${"3".repeat(64)}.png`;
+    await as(OWNER, async () => {
+      await db.query("update flashcards set back = $2 where id = $1", [card(1).id, `![](media:${used})`]);
+      for (const [f, i] of [[used, null], [unused, null], [pending, run]]) await db.query("insert into card_media (file, import_id, mime_type, file_size) values ($1, $2, 'image/png', 1)", [f, i]);
+      assert.deepEqual(await rows("select unused_card_media() r"), [{ r: [unused] }]);
+    });
+  });
+
+  test("the hash matches the one the app computes", async () => {
+    const { createHash } = await import("node:crypto");
+    assert.deepEqual(await rows("select card_content_hash('猫 **x**', 'b') r"), [{ r: createHash("sha256").update("猫 **x**\x1fb").digest("hex") }]);
+  });
+});

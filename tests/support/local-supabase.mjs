@@ -1,6 +1,6 @@
 // A small local stand-in for Supabase, for tests on machines without Docker:
 // PGlite with this project's real migrations and RLS, behind the parts of the
-// REST and Auth API the app uses. Synthetic data only; nothing leaves the
+// REST, Auth and Storage API the app uses. Synthetic data only; nothing leaves the
 // machine. It holds one database connection, so requests run one at a time.
 //
 // In tests:    const s = await startLocalSupabase();
@@ -52,6 +52,7 @@ function condition(col, expr, params) {
   const c = `t.${ident(col)}`;
   if (op === "is") return `${c} is ${/^(null|true|false)$/.test(value) ? value : "null"}`;
   if (op === "in") return `${c}::text in (${split(value.slice(1, -1)).map((x) => bind(x.replace(/^"|"$/g, ""))).join(",") || "null"})`;
+  if (op === "cs") return `${c} @> ${bind(value)}::text[]`;
   if (!OPS[op]) throw new Error(`Unsupported filter: ${op}`);
   if (op === "eq" || op === "neq") return `${c}::text ${OPS[op]} ${bind(value)}`;
   return `${c} ${OPS[op]} ${bind(op === "ilike" ? value.replace(/^"|"$/g, "") : value)}`;
@@ -61,7 +62,7 @@ function anyOf(s, params) {
 }
 
 const CHILD_KEY = { "boards.canvas_nodes": "board_id", "decks.flashcards": "deck_id", "collections.document_collections": "collection_id" };
-const PARENT_KEY = { documents: "document_id", flashcards: "card_id", decks: "deck_id", notes: "note_id" };
+const PARENT_KEY = { documents: "document_id", flashcards: "card_id", decks: "deck_id", notes: "note_id", annotations: "annotation_id" };
 function columns(table, select) {
   return split(select || "*").map((raw) => {
     const c = raw.trim();
@@ -79,6 +80,8 @@ function columns(table, select) {
     return `(select row_to_json(x) from (select ${inner} from ${ident(name)} where ${on}) x) as ${ident(name)}`;
   }).join(", ");
 }
+
+const pgArray = (list) => `{${list.map((x) => `"${String(x).replace(/[\\"]/g, "\\$&")}"`).join(",")}}`;
 
 const RESERVED = new Set(["select", "order", "limit", "offset", "or", "and", "on_conflict", "columns"]);
 
@@ -108,7 +111,7 @@ export async function startLocalSupabase({ port = 0 } = {}) {
       }
     });
 
-  /** "drop" saves the next record_review but loses its reply, like a lost connection. */
+  /** "drop" saves the next function call but loses its reply, like a lost connection; "upload" loses one upload. */
   let fault = null;
 
   async function rpc(name, body) {
@@ -117,7 +120,7 @@ export async function startLocalSupabase({ port = 0 } = {}) {
     const args = Object.entries(body).map(([k, v]) => {
       const type = types.find((t) => t.name === k)?.type;
       if (!type) throw Object.assign(new Error(`Could not find the function public.${name} with ${k}`), { code: "PGRST202" });
-      params.push(v !== null && type === "jsonb" ? JSON.stringify(v) : v === null ? null : String(v));
+      params.push(v !== null && type === "jsonb" ? JSON.stringify(v) : v === null ? null : Array.isArray(v) ? pgArray(v) : String(v));
       return `${ident(k)} => $${params.length}::text::${type}`;
     });
     return asOwner(async () => (await db.query(`select public.${ident(name)}(${args.join(", ")}) as r`, params)).rows[0].r);
@@ -145,15 +148,50 @@ export async function startLocalSupabase({ port = 0 } = {}) {
       params.push(JSON.stringify(method === "PATCH" ? body : list));
       if (method === "PATCH")
         return { rows: (await db.query(`update ${t} t set ${keys.map((k) => `${k} = s.${k}`).join(",")} from jsonb_populate_record(null::${t}, $${params.length}::jsonb) s${W} returning ${columns(table, select)}`, params)).rows };
-      const upsert = prefer.includes("merge-duplicates") ? ` on conflict (id) do update set ${keys.map((k) => `${k} = excluded.${k}`).join(",")}` : "";
+      const upsert = prefer.includes("merge-duplicates") ? ` on conflict (${(url.searchParams.get("on_conflict") ?? "id").split(",").map(ident).join(",")}) do update set ${keys.map((k) => `${k} = excluded.${k}`).join(",")}` : "";
       return { rows: (await db.query(`insert into ${t} as t (${keys.join(",")}) select ${keys.join(",")} from jsonb_populate_recordset(null::${t}, $${params.length}::jsonb)${upsert} returning ${columns(table, select)}`, params)).rows };
     });
+  }
+
+  /** Stored files by "<bucket>/<path>". Who may write or read is decided by the real bucket policies. */
+  const files = new Map();
+  async function storage(req, path, url, body) {
+    const refuse = (status, error, message) => ({ status, body: { statusCode: String(status), error, message } });
+    const signed = path.match(/^sign\/([^/]+)\/(.+)$/);
+    if (req.method === "GET" && signed) {
+      const f = files.get(`${signed[1]}/${decodeURIComponent(signed[2])}`);
+      return f && url.searchParams.get("token") === "local" ? { status: 200, file: f } : refuse(404, "not_found", "Object not found");
+    }
+    const bucket = path.match(/^(?:sign\/)?([^/]+)/)[1];
+    const settings = (await serial(() => db.query("select * from storage.buckets where id = $1", [bucket]))).rows[0];
+    if (!settings) return refuse(404, "Bucket not found", "Bucket not found");
+    if (req.method === "POST" && path.startsWith("sign/")) {
+      const { paths } = JSON.parse(body.toString());
+      const seen = new Set((await asOwner(() => db.query("select name from storage.objects where bucket_id = $1", [bucket]))).rows.map((r) => r.name));
+      return { status: 200, body: paths.map((p) => (seen.has(p) ? { path: p, signedURL: `/object/sign/${bucket}/${p}?token=local`, error: null } : { path: p, signedURL: null, error: "Either the object does not exist or you do not have access to it" })) };
+    }
+    if (req.method === "DELETE") {
+      const { prefixes } = JSON.parse(body.toString());
+      const gone = (await asOwner(() => db.query("delete from storage.objects where bucket_id = $1 and name = any ($2) returning name", [bucket, prefixes]))).rows;
+      gone.forEach((g) => files.delete(`${bucket}/${g.name}`));
+      return { status: 200, body: gone };
+    }
+    const name = decodeURIComponent(path.slice(bucket.length + 1));
+    const form = await new Response(body, { headers: { "content-type": req.headers["content-type"] } }).formData();
+    const blob = [...form.values()].find((v) => typeof v !== "string");
+    const data = Buffer.from(await blob.arrayBuffer());
+    if (settings.allowed_mime_types && !settings.allowed_mime_types.includes(blob.type)) return refuse(415, "invalid_mime_type", `mime type ${blob.type} is not supported`);
+    if (settings.file_size_limit && data.length > Number(settings.file_size_limit)) return refuse(413, "Payload too large", "The object exceeded the maximum allowed size");
+    if (files.has(`${bucket}/${name}`)) return refuse(409, "Duplicate", "The resource already exists");
+    await asOwner(() => db.query("insert into storage.objects (bucket_id, name) values ($1, $2)", [bucket, name]));
+    files.set(`${bucket}/${name}`, { type: blob.type, data });
+    return { status: 200, body: { Key: `${bucket}/${name}` } };
   }
 
   const server = createServer(async (req, res) => {
     const chunks = [];
     for await (const c of req) chunks.push(c);
-    const raw = Buffer.concat(chunks).toString();
+    const bytes = Buffer.concat(chunks), raw = bytes.toString();
     const url = new URL(req.url, "http://localhost"), path = url.pathname;
     const cors = {
       "access-control-allow-origin": req.headers.origin ?? "*",
@@ -176,6 +214,16 @@ export async function startLocalSupabase({ port = 0 } = {}) {
       if (path.startsWith("/auth/v1/token")) return send(200, session());
       if (path.startsWith("/auth/v1/user")) return send(200, session().user);
       if (path.startsWith("/auth/v1/")) return send(200, {});
+      if (path.startsWith("/storage/v1/object/")) {
+        if (fault === "offline" || (fault === "upload" && req.method === "POST" && !path.includes("/sign/"))) {
+          if (fault === "upload") fault = null;
+          return req.socket.destroy();
+        }
+        const out = await storage(req, path.slice("/storage/v1/object/".length), url, bytes);
+        if (!out.file) return send(out.status, out.body);
+        res.writeHead(200, { ...cors, "content-type": out.file.type, "content-length": out.file.data.length });
+        return res.end(out.file.data);
+      }
       const fn = path.match(/^\/rest\/v1\/rpc\/(\w+)$/)?.[1];
       if (fn) {
         const result = await rpc(fn, JSON.parse(raw || "{}"));
@@ -207,6 +255,7 @@ export async function startLocalSupabase({ port = 0 } = {}) {
      */
     sql: (text, params) => serial(async () => (await db.query(text, params)).rows),
     fault: (kind) => { fault = kind; },
+    files,
     close: async () => {
       server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));

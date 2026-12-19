@@ -4,10 +4,12 @@ import "katex/dist/katex.min.css";
 
 import Link from "next/link";
 import { createContext, use, useMemo } from "react";
-import Markdown from "react-markdown";
+import Markdown, { defaultUrlTransform } from "react-markdown";
 import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
+import { CardMedia } from "@/components/review/card-media";
+import { parseMediaRef } from "@/lib/anki/media";
 import { normalizeTitle, wikiLinksToMarkdown } from "@/lib/notes/wiki-links";
 
 /** The line, counted from 1, of the list item being rendered. */
@@ -20,7 +22,8 @@ function TaskBox({ checked, onToggle }: { checked?: boolean; onToggle: (line: nu
 
 /**
  * Renders a note: GitHub-flavoured Markdown, $inline$ and $$block$$ maths via
- * KaTeX, and [[wiki links]]. Raw HTML in notes is never rendered. With
+ * KaTeX, [[wiki links]] and media of imported cards (![](media:…)). Raw HTML
+ * in notes is never rendered. With
  * `onToggleTask`, checklist items can be ticked; it gets the item's line.
  */
 export function MarkdownView({ content, titles, onToggleTask }: { content: string; titles: readonly { id: string; title: string }[]; onToggleTask?: (line: number) => void }) {
@@ -35,7 +38,14 @@ export function MarkdownView({ content, titles, onToggleTask }: { content: strin
       <Markdown
         remarkPlugins={[remarkGfm, [remarkMath, { singleDollarTextMath: true }]]}
         rehypePlugins={[[rehypeKatex, { throwOnError: false, strict: "ignore" }]]}
+        urlTransform={(url, key) => (key === "src" && parseMediaRef(url) ? url : defaultUrlTransform(url))}
         components={{
+          img({ src, alt, title }) {
+            const media = parseMediaRef(typeof src === "string" ? src : undefined);
+            if (media) return <CardMedia {...media} alt={alt ?? ""} />;
+            // eslint-disable-next-line @next/next/no-img-element -- any address a note may name
+            return <img src={src} alt={alt} title={title} />;
+          },
           // Replacing [[links]] never adds or removes lines, so line numbers match the note's own text.
           ...(onToggleTask && {
             li: ({ node, children, className }) => (

@@ -30,6 +30,7 @@ app/(app)/            Signed-in pages: dashboard, library, reader, notes,
 components/           UI by feature (reader/, notes/, review/, knowledge/ …)
 lib/services/         Supabase data access, one module per feature
 lib/review/           FSRS-6 scheduler configuration
+lib/anki/             Reading Anki packages (ZIP, SQLite, templates, HTML)
 lib/reader/, lib/notes/, lib/knowledge/
                       Pure logic (anchors, search, wiki links, graph, canvas)
 lib/pdf/              PDF.js setup and per-page capability detection
@@ -61,6 +62,8 @@ things work the way they do.
 - **Review Center**: FSRS-6 (21 weights, 90% retention), decks, cards,
   intervals on the grade buttons, append-only review history, daily limits,
   forecast, study ahead, custom study, backlog, statistics.
+- **Anki import**: `.apkg` decks with subdecks, tags, cloze cards, pictures and
+  sound become ordinary cards (Review Center → Import Anki).
 - **Knowledge Workspace**: derived knowledge graph, typed relationships,
   canvas boards (visual unless a connection is added to the graph), formulas,
   vocabulary.
@@ -103,7 +106,7 @@ in the local Studio or by running the integration tests once
 - `npm test`: unit tests (FSRS-6 scheduling, wiki links, text anchors, PDF
   checks, reader position and search, graph, canvas) plus the database
   security tests below. No network.
-- `npm run test:services`: the review services against a stand-in for Supabase
+- `npm run test:services`: the review services and the Anki import against a stand-in for Supabase
   (PGlite with the real migrations). No Docker. To browse the app against it, run
   `node tests/support/local-supabase.mjs 54499` and build with
   `NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:54499`.

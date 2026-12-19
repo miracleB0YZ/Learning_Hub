@@ -4,6 +4,7 @@
  * edges come only from stored connections between them. Canvas connections are
  * not part of it.
  */
+import { cardText } from "../review/card-text.ts";
 
 export type GraphNodeKind = "note" | "document" | "page" | "formula" | "vocabulary" | "flashcard" | "subject";
 export type GraphEdgeKind = "wiki_link" | "relationship" | "source" | "page" | "subject";
@@ -76,7 +77,7 @@ export function buildGraph(input: GraphInput, opts: { includeSubjects?: boolean;
   for (const d of input.documents) add("document", d.id, d.title, d.subject_id);
   for (const f of input.formulas) add("formula", f.id, f.title, f.subject_id);
   for (const v of input.vocabulary) add("vocabulary", v.id, v.term, v.subject_id);
-  for (const c of input.flashcards) add("flashcard", c.id, c.front.slice(0, 60), c.subject_id ?? null, hrefFor("flashcard", c.id, { deckId: c.deck_id }));
+  for (const c of input.flashcards) add("flashcard", c.id, cardText(c.front, 60), c.subject_id ?? null, hrefFor("flashcard", c.id, { deckId: c.deck_id }));
   if (opts.includeSubjects) for (const s of input.subjects) add("subject", s.id, s.name, s.id);
 
   const edges = new Map<string, GraphEdge>();

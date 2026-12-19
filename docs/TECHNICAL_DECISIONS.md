@@ -94,6 +94,31 @@
   that were due. Early reviews are left out because they are easier.
 - A card answered Again returns in the same session once its step has passed.
 
+## Anki import
+- **The package is opened in the browser, in a worker** (`lib/anki/`), and never
+  uploaded. Only converted cards and the media they use are saved. SQLite is
+  read with sql.js, newer packages are unpacked with fzstd; the ZIP reader is
+  ours, so every limit is enforced on the bytes actually read (`limits.ts`).
+- **HTML is converted to Markdown, not cleaned.** Only constructs the converter
+  writes itself can appear, and cards never render raw HTML, so scripts and
+  handlers have no way in. Templates follow Anki's rules; anything that can't
+  be reproduced is reported on the affected cards.
+- **Cards are recognised by Anki's note GUID and card number**, never by text
+  (`card_sources`). A hash of the imported text tells whether a card was edited
+  here; an edited card is replaced only after a separate confirmation.
+- **Imported cards always start as new FSRS-6 cards**, with the same first state
+  as a card made by hand; the database refuses anything else. Continuing Anki's
+  schedule was rejected: exports round stability and difficulty, and the values
+  depend on the owner's own Anki parameters. It can be kept as a reference.
+- **Saving is in batches of up to 200 cards, each all or nothing**, and every step can
+  be repeated. An import stays "unfinished" until its last batch is saved.
+  Undoing never removes a card that was studied or edited.
+- **Nested decks stay ordinary decks** named `Japanese::Grammar`; the hierarchy is
+  only how the Review Center shows and studies them.
+- **Media is named by its SHA-256** in the private `card-media` bucket, with its type
+  read from the contents. Cards refer to it as `media:<file>`, and signed links
+  are made when a card is shown.
+
 ## Knowledge
 - **The knowledge graph is derived, never stored**: notes, documents,
   formulas, vocabulary (and flashcards when related) as nodes; wiki links,

@@ -1,5 +1,14 @@
 # Development progress
 
+## 2026-12-19: Anki deck import
+
+| Task | Status | Verified by |
+|---|---|---|
+| Reading `.apkg` (current and both older formats) | COMPLETE | `npm run test:unit`: packages exported by Anki 26.9.4 from synthetic decks, compared with what Anki itself renders; hostile HTML, ZIP bombs, path traversal, damaged files. Not tried with real shared decks yet. |
+| Saving, duplicates, updates, resume, undo | COMPLETE | `npm run test:services`, including 5,000 cards, a lost reply and a failure half way. |
+| Migration `20261219200000_anki_import.sql` | BLOCKED: **not applied to production**, needs the owner's approval | `npm run test:db` covers access rules, batches, updates and undo. |
+| Wizard, media on cards, nested decks, tags | COMPLETE | Browser at desktop size and 375×812 (emulated): import, study with sound and pictures, re-import, failure, undo. Not tested on real devices. |
+
 ## 2026-12-19: sticky notes in the Study Reader
 
 | Task | Status | Verified by |

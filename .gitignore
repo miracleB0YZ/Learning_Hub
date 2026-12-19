@@ -41,8 +41,9 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# generated PDF.js assets (scripts/copy-pdfjs-assets.mjs)
+# generated PDF.js and SQLite assets (scripts/copy-pdfjs-assets.mjs)
 /public/pdfjs/
+/public/sqljs/
 
 # local Supabase CLI state
 /supabase/.temp/

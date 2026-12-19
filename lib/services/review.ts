@@ -25,6 +25,8 @@ export interface Flashcard {
   card_type: "basic" | "vocabulary" | "formula";
   created_at: string;
   updated_at: string;
+  /** Only loaded by listCards(). */
+  tags?: string[];
 }
 
 export interface ReviewState {
@@ -98,38 +100,42 @@ function validateCard(c: CardInput) {
   };
 }
 
-export async function listCards(db: Db, q: { deckId?: string; search?: string } = {}): Promise<(Flashcard & { review_states: Pick<ReviewState, "due" | "reps" | "fsrs_state"> | null })[]> {
-  let query = db.from("flashcards").select(`${CARD_COLS}, review_states(due, reps, fsrs_state)`);
+/** Most cards listCards() returns. */
+export const CARD_LIST_LIMIT = 1000;
+
+export async function listCards(db: Db, q: { deckId?: string; search?: string; tag?: string | null } = {}): Promise<(Flashcard & { review_states: Pick<ReviewState, "due" | "reps" | "fsrs_state"> | null })[]> {
+  let query = db.from("flashcards").select(`${CARD_COLS}, tags, review_states(due, reps, fsrs_state)`);
   if (q.deckId) query = query.eq("deck_id", q.deckId);
   if (q.search?.trim()) {
     const p = likePattern(q.search.trim());
     query = query.or(`front.ilike.${p},back.ilike.${p}`);
   }
-  return must(await query.order("created_at", { ascending: false }).limit(1000)) as never;
+  if (q.tag) query = query.contains("tags", [q.tag]);
+  return must(await query.order("created_at", { ascending: false }).limit(CARD_LIST_LIMIT)) as never;
+}
+
+/** The review_states row of a card that has never been studied: new and due now. */
+export async function newCardState(cardId: string, now: Date) {
+  const card = await newStoredCard(now, cardId);
+  return {
+    card_id: cardId,
+    card,
+    due: card.dueAt,
+    stability: card.stability,
+    difficulty: card.difficulty,
+    reps: 0,
+    lapses: 0,
+    fsrs_state: card.state,
+    last_review: null,
+    algorithm_version: ALGORITHM_VERSION,
+    parameter_set_id: PARAMETER_SET_ID,
+  };
 }
 
 /** Creates the card and its initial (new, due now) FSRS-6 state. */
 export async function createCard(db: Db, input: CardInput, now = new Date()): Promise<Flashcard> {
   const card = must(await db.from("flashcards").insert(validateCard(input)).select(CARD_COLS).single()) as Flashcard;
-  const s = await newStoredCard(now, card.id);
-  must(
-    await db
-      .from("review_states")
-      .insert({
-        card_id: card.id,
-        card: s,
-        due: s.dueAt,
-        stability: s.stability,
-        difficulty: s.difficulty,
-        reps: 0,
-        lapses: 0,
-        fsrs_state: s.state,
-        last_review: null,
-        algorithm_version: ALGORITHM_VERSION,
-        parameter_set_id: PARAMETER_SET_ID,
-      })
-      .select("card_id"),
-  );
+  must(await db.from("review_states").insert(await newCardState(card.id, now)).select("card_id"));
   return card;
 }
 

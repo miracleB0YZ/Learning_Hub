@@ -1,3 +1,4 @@
+import { cardText } from "../review/card-text.ts";
 import { type Db, likePattern, must } from "./db.ts";
 import { stickyHref } from "./stickies.ts";
 
@@ -50,7 +51,7 @@ export async function globalSearch(db: Db, query: string, perKind = 8): Promise<
   for (const b of must(bookmarks) as { id: string; title: string; page: number; document_id: string; documents: { title: string } | null }[])
     out.push({ kind: "bookmark", id: b.id, title: b.title || `Page ${b.page}`, snippet: `${b.documents?.title ?? "Document"} · page ${b.page}`, href: `/reader/${b.document_id}?page=${b.page}` });
   for (const c of must(cards) as { id: string; front: string; back: string; deck_id: string }[])
-    out.push({ kind: "flashcard", id: c.id, title: snippet(c.front, q, 80), snippet: snippet(c.back, q), href: `/review/decks/${c.deck_id}` });
+    out.push({ kind: "flashcard", id: c.id, title: snippet(cardText(c.front), q, 80), snippet: snippet(cardText(c.back), q), href: `/review/decks/${c.deck_id}` });
   for (const f of must(formulas) as { id: string; title: string; latex: string; subject_id: string | null }[])
     out.push({ kind: "formula", id: f.id, title: f.title, snippet: f.latex, href: `/knowledge/formulas#${f.id}` });
   for (const v of must(vocab) as { id: string; term: string; reading: string; meaning: string; subject_id: string | null }[])
