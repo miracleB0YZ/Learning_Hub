@@ -6,8 +6,18 @@
 |---|---|---|
 | Sticky notes on PDF pages | COMPLETE (code) | Browser, 48 desktop checks: create, edit, move, resize, minimize, colours, zoom, rotated page, autosave, outage and recovery, Exit while editing, two-device conflict, delete, highlights over and under notes. |
 | Phone, landscape and tablet | COMPLETE (emulated touch) | Browser, 23 checks. Not tested on real devices. |
-| Migration `20261219120000_sticky_notes.sql` | WRITTEN, NOT APPLIED to production | `npm run test:db` covers columns, checks, RLS, creation and deletion. |
+| Migration `20261219180000_sticky_notes.sql` | WRITTEN, NOT APPLIED to production | `npm run test:db` covers columns, checks, RLS, creation and deletion. |
 | Integration tests | PARTIAL | `tests/integration/sticky-notes.test.ts` passes against an in-memory stand-in. Not run against a real local Supabase (needs Docker). |
+
+## 2026-12-19: Review management
+
+| Task | Status | Verified by |
+|---|---|---|
+| Limits, forecast, selection, statistics | COMPLETE | `npm run test:unit`. |
+| Migration (answer time, study sessions, safer `record_review`) | COMPLETE, applied to production 2026-12-19 | `npm run test:db`, `npm run test:services`; production review rows identical before and after. |
+| Study sessions | COMPLETE | Browser: practice changes nothing, early review is logged, fast clicks store one review, a lost reply can be retried, an answer from another device wins, resume. |
+| Review pages | COMPLETE | Browser at 1280×800, 820×1180 and 390×844 (emulated). Not tested on real devices. |
+| Integration tests | NOT RUN | Updated for the new API, but they need Docker. |
 
 ## 2026-12-19: Knowledge Workspace redesign
 

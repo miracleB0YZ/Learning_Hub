@@ -143,3 +143,19 @@ export function formatInterval(fromIso: string, toIso: string): string {
   if (d < 365) return `${Math.round(d / 30)}mo`;
   return `${(d / 365).toFixed(1)}y`;
 }
+
+/**
+ * FSRS-6 estimated chance of recalling a card now, from the library's own
+ * forgetting curve and day counting. Null for a card without a memory state.
+ */
+export async function recallEstimator(now: Date): Promise<(c: { state: number; stability: number; difficulty: number; lastReview: string | null }) => number | null> {
+  // The library's type is for every model version; FSRS-6 needs only these two values.
+  const s = await getScheduler();
+  const model = s.model as unknown as { forgettingCurve(m: { stability: number; difficulty: number }, days: number): number };
+  return (c) => {
+    if (c.state === 0 || !c.lastReview || c.stability <= 0) return null;
+    const last = new Date(c.lastReview);
+    const days = last > now ? 0 : s.chrono.difference(last, now);
+    return model.forgettingCurve({ stability: c.stability, difficulty: c.difficulty }, days);
+  };
+}

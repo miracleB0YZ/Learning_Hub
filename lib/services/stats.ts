@@ -1,4 +1,6 @@
-import { type Db, must } from "./db.ts";
+import { addDays, dayKey, dayStart } from "../review/day.ts";
+import { type Db, fetchAll, must } from "./db.ts";
+import { dueCounts, getReviewSettings } from "./review.ts";
 
 export interface Overview {
   documents: number;
@@ -6,6 +8,7 @@ export interface Overview {
   connections: number;
   cards: number;
   reviews: number;
+  /** Started cards due by the end of today. */
   dueNow: number;
   pagesTracked: number;
 }
@@ -21,21 +24,21 @@ async function count(db: Db, table: string, filter?: (q: any) => any): Promise<n
 
 /** Counts of real stored records only. Nothing is estimated. */
 export async function overview(db: Db, now = new Date()): Promise<Overview> {
-  const [documents, notes, links, relationships, cards, reviews, dueNow, pagesTracked] = await Promise.all([
+  const [documents, notes, links, relationships, cards, reviews, due, pagesTracked] = await Promise.all([
     count(db, "documents"),
     count(db, "notes"),
     count(db, "note_links", (q) => q.not("target_note_id", "is", null)),
     count(db, "knowledge_relationships"),
     count(db, "flashcards"),
     count(db, "review_logs"),
-    count(db, "review_states", (q) => q.lte("due", now.toISOString())),
+    dueCounts(db, now),
     count(db, "reading_progress"),
   ]);
-  return { documents, notes, connections: links + relationships, cards, reviews, dueNow, pagesTracked };
+  return { documents, notes, connections: links + relationships, cards, reviews, dueNow: due.due, pagesTracked };
 }
 
 export interface ActivityDay {
-  day: string; // YYYY-MM-DD in local time
+  day: string; // YYYY-MM-DD in the owner's time zone
   reviews: number;
   notes: number;
   reading: number;
@@ -43,24 +46,22 @@ export interface ActivityDay {
 
 /** Daily activity for the last N days, from review logs, note edits and reading saves. */
 export async function activity(db: Db, days = 30, now = new Date()): Promise<ActivityDay[]> {
-  const since = new Date(now.getTime() - days * 86_400_000).toISOString();
-  const [reviews, notes, reading] = await Promise.all([
-    db.from("review_logs").select("reviewed_at").gte("reviewed_at", since).limit(20000),
-    db.from("notes").select("updated_at").gte("updated_at", since).limit(20000),
-    db.from("reading_progress").select("client_updated_at").gte("client_updated_at", since).limit(20000),
-  ]);
-  const key = (iso: string) => {
-    const d = new Date(iso);
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-  };
+  const tz = (await getReviewSettings(db)).timezone;
+  const today = dayKey(now, tz);
+  const since = dayStart(addDays(today, 1 - days), tz).toISOString();
+  const times = (table: string, col: string) => fetchAll<Record<string, string>>((from, to) => db.from(table).select(col).gte(col, since).order(col).range(from, to)).then((r) => r.map((x) => x[col]));
+  const [reviews, notes, reading] = await Promise.all([times("review_logs", "reviewed_at"), times("notes", "updated_at"), times("reading_progress", "client_updated_at")]);
   const map = new Map<string, ActivityDay>();
   for (let i = days - 1; i >= 0; i--) {
-    const k = key(new Date(now.getTime() - i * 86_400_000).toISOString());
-    map.set(k, { day: k, reviews: 0, notes: 0, reading: 0 });
+    const day = addDays(today, -i);
+    map.set(day, { day, reviews: 0, notes: 0, reading: 0 });
   }
-  for (const r of must(reviews) as { reviewed_at: string }[]) { const d = map.get(key(r.reviewed_at)); if (d) d.reviews++; }
-  for (const n of must(notes) as { updated_at: string }[]) { const d = map.get(key(n.updated_at)); if (d) d.notes++; }
-  for (const r of must(reading) as { client_updated_at: string }[]) { const d = map.get(key(r.client_updated_at)); if (d) d.reading++; }
+  const add = (list: string[], k: "reviews" | "notes" | "reading") => {
+    for (const at of list) { const d = map.get(dayKey(at, tz)); if (d) d[k]++; }
+  };
+  add(reviews, "reviews");
+  add(notes, "notes");
+  add(reading, "reading");
   return [...map.values()];
 }
 

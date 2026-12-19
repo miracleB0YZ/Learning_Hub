@@ -14,6 +14,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { imageOnlyPdf, textPdf } from "../fixtures/pdfs.ts";
 import * as annotations from "../../lib/services/annotations.ts";
 import * as boards from "../../lib/services/boards.ts";
+import { sortDocuments } from "../../lib/library/sort.ts";
 import * as documents from "../../lib/services/documents.ts";
 import * as knowledge from "../../lib/services/knowledge.ts";
 import * as notes from "../../lib/services/notes.ts";
@@ -129,7 +130,7 @@ describe("library", () => {
     assert.ok((await documents.listDocuments(db, { tag: "Basics" })).some((d) => d.id === doc.id));
     assert.equal((await documents.listDocuments(db, { search: "no-such-document-zzz" })).length, 0);
     const byTitle = await documents.listDocuments(db, { sort: "title" });
-    assert.deepEqual(byTitle.map((d) => d.title), [...byTitle.map((d) => d.title)].sort((a, b) => a.localeCompare(b)));
+    assert.deepEqual(byTitle.map((d) => d.title), sortDocuments(byTitle, "title").map((d) => d.title));
   });
 
   test("edit metadata and collections", async () => {
@@ -289,15 +290,14 @@ describe("library", () => {
     test("create, review, history and conflict detection", async () => {
       const deck = await review.createDeck(db, { name: `${RUN} Circuits deck`, subject_id: subjectId });
       const card = await review.createCard(db, { deck_id: deck.id, front: "Ohm's law?", back: "V = IR", source_document_id: doc.id, source_page: 1, subject_id: subjectId });
-      let queue = await review.dueQueue(db, { deckId: deck.id });
+      const queue = await review.loadItems(db, [card.id]);
       assert.equal(queue.length, 1);
       assert.equal(queue[0].state.algorithm_version, "fsrs-6");
       const item = queue[0];
-      assert.equal(await review.submitReview(db, item, 3), true);
+      const saved = await review.submitReview(db, item, 3);
+      assert.equal(saved.recorded, true);
       // The same stale item from another device is refused.
-      assert.equal(await review.submitReview(db, item, 1), false);
-      queue = await review.dueQueue(db, { deckId: deck.id });
-      assert.equal(queue.length, 0, "card should be scheduled in the future after Good");
+      assert.equal((await review.submitReview(db, item, 1)).recorded, false);
       const hist = await review.cardHistory(db, card.id);
       assert.equal(hist.length, 1);
       assert.equal(hist[0].rating, 3);

@@ -21,9 +21,10 @@ production Supabase project, and no real documents were used.
 | My Library | COMPLETE | Private upload with progress, PDF-only and 50 MB checks, header check, SHA-256 duplicate warning, per-page text detection, subjects, tags, collections, search, sort, delete with confirmation. |
 | Study Reader | COMPLETE | Progressive page rendering, page jump, prev/next, zoom, fit width/page, full screen, outline, in-document search with highlighted matches, resume position across devices with a "newer position on another device" prompt, scanned/image-only page notices, `?page=` deep links. |
 | Highlights and annotations | COMPLETE | Text highlights in 4 colours with comments; area highlights for diagrams and scanned pages; page notes; bookmarks; "linked note" and "flashcard" from a highlight. Highlights can't span two pages (the reader says so). |
-| Sticky notes on PDF pages | COMPLETE (code) / BLOCKED (migration) | Several per page, five colours, Markdown, maths and checklists, drag, resize, minimize, show/hide, a manager panel, autosave with drafts kept on the device. Each one is also a note in My Notes. Needs `20261219120000_sticky_notes.sql`; until then the rest of the reader works and the sticky tool says it isn't switched on. |
+| Sticky notes on PDF pages | COMPLETE (code) / BLOCKED (migration) | Several per page, five colours, Markdown, maths and checklists, drag, resize, minimize, show/hide, a manager panel, autosave with drafts kept on the device. Each one is also a note in My Notes. Needs `20261219180000_sticky_notes.sql`; until then the rest of the reader works and the sticky tool says it isn't switched on. |
 | My Notes | COMPLETE | Markdown, KaTeX maths, Thai/Japanese/Chinese text, `[[wiki links]]` with autocomplete, backlinks, broken links shown and clickable to create, links survive renames, tags, stars, source document and page, stale-edit protection. |
 | Review Center (FSRS-6) | COMPLETE | Decks, cards (basic, formula, vocabulary), FSRS-6 with 21 weights and 90% retention, next-interval preview on every grade, keyboard grading, conflict-safe submit, append-only history, stats. |
+| Review management | COMPLETE | Daily dashboard, daily limits, 7/14/30-day forecast, Study Ahead (practice or early review), Custom Study, backlog with Catch-Up Mode, resumable sessions, statistics, settings with time zone. |
 | Knowledge Workspace: Graph | COMPLETE | Built only from stored links and relationships: notes, textbooks, cited PDF pages, formulas, vocabulary, flashcards that have a source, optional subjects. Global view and local view (1 to 3 steps), search, filters by area, subject and type, unconnected items on or off, highlighting, typed relationships (add/remove), "on canvas boards" list. Checked with 1,500 synthetic notes. |
 | Knowledge Workspace: Canvas | COMPLETE | Text, note, textbook, PDF page, formula, vocabulary, image and group cards; move, resize, multi-select, undo/redo, labelled connections with direction, colours, duplicate; boards can be created, renamed, duplicated and deleted. Saves only what changed and retries after a failure. Connections are visual only unless "Add to graph" is used. |
 | Formulas and vocabulary | COMPLETE | LaTeX preview, readings, meanings, examples, language, source page. |
@@ -35,9 +36,9 @@ production Supabase project, and no real documents were used.
 
 ## Blockers that need the owner
 
-1. ~~Apply the migrations to production~~: done. All four are recorded in
+1. ~~Apply the migrations to production~~: done. All five are recorded in
    production (checked 2026-12-19).
-   Waiting for approval: `20261219120000_sticky_notes.sql`. It only adds
+   Waiting for approval: `20261219180000_sticky_notes.sql`. It only adds
    (an enum value, two columns, checks, an index, a function and a trigger).
 2. **Turn off public sign-ups** in Supabase → Authentication → Sign In /
    Providers ("Allow new users to sign up"). The production smoke test
@@ -70,6 +71,15 @@ production Supabase project, and no real documents were used.
 - Sticky notes: if the same text is changed on two devices, the reader asks
   which version to keep; for position, size and colour the last change wins.
   Subject and tags are edited in My Notes.
+- Review management was also checked only against the stand-in. Two devices
+  answering at the very same moment relies on a row lock that the
+  single-connection stand-in can't exercise.
+- Cards have no tags and no suspended state, so neither can be filtered.
+- Answers stored before review management have no duration; time estimates use
+  the fallback in Settings until 10 answers have been timed.
+- ts-fsrs counts elapsed days by UTC date, so in Bangkok its day changes at
+  07:00. The app's own days follow the configured time zone.
+
 - A highlight can't cross a page boundary.
 - Search inside a PDF needs a text layer; scanned pages are skipped (no OCR).
 - The signed link to a PDF lasts 6 hours; after that the reader shows "Try again".

@@ -22,6 +22,15 @@
 - PDF.js runs with `isEvalSupported: false` and no XFA; links in PDFs open in
   a new tab with `noopener`. Notes never render raw HTML.
 
+## Library order
+- My Library opens sorted by title, A–Z (`lib/library/sort.ts`). Another choice
+  is remembered on the device; picking "Title: A–Z" goes back to the default.
+- Sorting runs in the browser on every matching book, because one Postgres
+  collation can't order Thai, Japanese and Chinese each by their own rules.
+- Mixed libraries list English and other scripts first, then Thai, Japanese and
+  Chinese. Titles with kana are Japanese; titles in Chinese characters alone
+  follow their subject's language, or else count as Chinese.
+
 ## Reading position
 - Stored per document in `reading_progress` with page, offset within the page,
   zoom, fit mode, device id and the **client timestamp**.
@@ -70,6 +79,20 @@
   change of parameters is traceable. Reviews are written by one RPC that
   checks the expected repetition count (a second device can't double-grade).
   `review_logs` is append-only (no update/delete policies).
+- Every answer has an id made in the browser. Sending it again after a lost
+  reply returns the stored result instead of logging a second review.
+- **Workload figures are computed on read** (`lib/review/`), never stored. The
+  forecast only reads due dates and can't change a card.
+- **A day is midnight to midnight in the configured time zone** (default
+  Asia/Bangkok). Overdue means due before today; new cards are never "due".
+- **Limits hide cards, they never reschedule them.** A card already answered
+  today is never held back. Overdue, Catch-Up and custom sessions ignore the
+  review limit, and say so.
+- **Practice writes nothing to a card or its history. Early review** is a normal
+  ts-fsrs review with today's date; the library accounts for the short interval.
+- **Retention** counts the first answer of the day on cards in the Review state
+  that were due. Early reviews are left out because they are easier.
+- A card answered Again returns in the same session once its step has passed.
 
 ## Knowledge
 - **The knowledge graph is derived, never stored**: notes, documents,
