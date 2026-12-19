@@ -1,7 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { type NextRequest, NextResponse } from "next/server";
 import { isPublicPath } from "@/lib/auth/routes";
-import { checkSupabasePublicEnv } from "./env";
+import { checkSupabasePublicEnv, SupabaseConfigError } from "./env";
 
 /**
  * Refreshes the Supabase session cookie and sends signed-out visitors to
@@ -17,11 +17,13 @@ export async function updateSupabaseSession(request: NextRequest): Promise<NextR
       process.env.NEXT_PUBLIC_SUPABASE_URL,
       process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
     );
-  } catch {
+  } catch (error) {
     // Production must never run without sign-in: fail closed.
     if (process.env.NODE_ENV === "production" && process.env.ALLOW_LOCAL_MODE !== "true") {
+      // The reason names the failing check only, never a value.
+      const reason = error instanceof SupabaseConfigError ? ` ${error.message}` : "";
       return new NextResponse(
-        "MY LEARNING HUB is not configured: NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY are missing or invalid.",
+        `MY LEARNING HUB is not configured: NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY are missing or invalid.${reason}`,
         { status: 503, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } },
       );
     }
