@@ -1,11 +1,12 @@
 /**
  * The knowledge graph is derived, never stored: nodes are real items (notes,
- * documents, formulas, vocabulary, flashcards, subjects) and edges come only
- * from real connections between them. Canvas arrows are not part of it.
+ * documents, cited pages, formulas, vocabulary, flashcards, subjects) and
+ * edges come only from stored connections between them. Canvas connections are
+ * not part of it.
  */
 
-export type GraphNodeKind = "note" | "document" | "formula" | "vocabulary" | "flashcard" | "subject";
-export type GraphEdgeKind = "wiki_link" | "relationship" | "source" | "subject";
+export type GraphNodeKind = "note" | "document" | "page" | "formula" | "vocabulary" | "flashcard" | "subject";
+export type GraphEdgeKind = "wiki_link" | "relationship" | "source" | "page" | "subject";
 
 export interface GraphNode {
   id: string; // `${kind}:${entityId}`
@@ -13,6 +14,7 @@ export interface GraphNode {
   entityId: string;
   label: string;
   href: string;
+  subjectId: string | null;
 }
 
 export interface GraphEdge {
@@ -23,14 +25,19 @@ export interface GraphEdge {
   label?: string;
 }
 
+export interface Graph {
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+}
+
 export interface GraphInput {
   notes: { id: string; title: string; document_id: string | null; page: number | null; subject_id: string | null }[];
   noteLinks: { source_note_id: string; target_note_id: string | null }[];
   documents: { id: string; title: string; subject_id: string | null }[];
-  formulas: { id: string; title: string; subject_id: string | null; document_id: string | null }[];
-  vocabulary: { id: string; term: string; subject_id: string | null; document_id: string | null }[];
-  flashcards: { id: string; front: string; deck_id: string }[];
-  subjects: { id: string; name: string }[];
+  formulas: { id: string; title: string; subject_id: string | null; document_id: string | null; page?: number | null }[];
+  vocabulary: { id: string; term: string; subject_id: string | null; document_id: string | null; page?: number | null }[];
+  flashcards: { id: string; front: string; deck_id: string; subject_id?: string | null; note_id?: string | null; source_document_id?: string | null; source_page?: number | null }[];
+  subjects: { id: string; name: string; learning_area?: string }[];
   relationships: { id: string; source_type: string; source_id: string; target_type: string; target_id: string; relation_type: string; custom_label: string | null }[];
   relationLabels: Record<string, string>;
 }
@@ -43,6 +50,8 @@ export function hrefFor(kind: GraphNodeKind, id: string, extra?: { deckId?: stri
       return `/notes/${id}`;
     case "document":
       return `/library/${id}`;
+    case "page":
+      return `/reader/${id}?page=${extra?.page ?? 1}`;
     case "formula":
       return `/knowledge/formulas#${id}`;
     case "vocabulary":
@@ -54,17 +63,21 @@ export function hrefFor(kind: GraphNodeKind, id: string, extra?: { deckId?: stri
   }
 }
 
-export function buildGraph(input: GraphInput, opts: { includeSubjects?: boolean } = {}): { nodes: GraphNode[]; edges: GraphEdge[] } {
+/**
+ * `includePages` shows each cited PDF page as its own node between an item and
+ * its document. Only pages that something cites appear.
+ */
+export function buildGraph(input: GraphInput, opts: { includeSubjects?: boolean; includePages?: boolean } = {}): Graph {
   const nodes = new Map<string, GraphNode>();
-  const add = (kind: GraphNodeKind, id: string, label: string, href = hrefFor(kind, id)) =>
-    nodes.set(nodeKey(kind, id), { id: nodeKey(kind, id), kind, entityId: id, label: label.trim() || "(untitled)", href });
+  const add = (kind: GraphNodeKind, id: string, label: string, subjectId: string | null, href = hrefFor(kind, id)) =>
+    nodes.set(nodeKey(kind, id), { id: nodeKey(kind, id), kind, entityId: id, label: label.trim() || "(untitled)", href, subjectId });
 
-  for (const n of input.notes) add("note", n.id, n.title);
-  for (const d of input.documents) add("document", d.id, d.title);
-  for (const f of input.formulas) add("formula", f.id, f.title);
-  for (const v of input.vocabulary) add("vocabulary", v.id, v.term);
-  for (const c of input.flashcards) add("flashcard", c.id, c.front.slice(0, 60), hrefFor("flashcard", c.id, { deckId: c.deck_id }));
-  if (opts.includeSubjects) for (const s of input.subjects) add("subject", s.id, s.name);
+  for (const n of input.notes) add("note", n.id, n.title, n.subject_id);
+  for (const d of input.documents) add("document", d.id, d.title, d.subject_id);
+  for (const f of input.formulas) add("formula", f.id, f.title, f.subject_id);
+  for (const v of input.vocabulary) add("vocabulary", v.id, v.term, v.subject_id);
+  for (const c of input.flashcards) add("flashcard", c.id, c.front.slice(0, 60), c.subject_id ?? null, hrefFor("flashcard", c.id, { deckId: c.deck_id }));
+  if (opts.includeSubjects) for (const s of input.subjects) add("subject", s.id, s.name, s.id);
 
   const edges = new Map<string, GraphEdge>();
   const link = (source: string, target: string, kind: GraphEdgeKind, label?: string, id?: string) => {
@@ -72,31 +85,43 @@ export function buildGraph(input: GraphInput, opts: { includeSubjects?: boolean 
     const key = id ?? `${kind}:${[source, target].sort().join("|")}`;
     if (!edges.has(key)) edges.set(key, { id: key, source, target, kind, label });
   };
+  const cite = (from: string, documentId: string | null | undefined, page: number | null | undefined) => {
+    const doc = documentId ? nodes.get(nodeKey("document", documentId)) : undefined;
+    if (!doc) return;
+    if (!page || !opts.includePages) return link(from, doc.id, "source", page ? `p. ${page}` : undefined);
+    const pageId = `${doc.entityId}:${page}`;
+    if (!nodes.has(nodeKey("page", pageId))) add("page", pageId, `${doc.label}, p. ${page}`, doc.subjectId, hrefFor("page", doc.entityId, { page }));
+    link(from, nodeKey("page", pageId), "source");
+    link(nodeKey("page", pageId), doc.id, "page");
+  };
 
   for (const l of input.noteLinks) if (l.target_note_id) link(nodeKey("note", l.source_note_id), nodeKey("note", l.target_note_id), "wiki_link");
   for (const r of input.relationships)
     link(nodeKey(r.source_type, r.source_id), nodeKey(r.target_type, r.target_id), "relationship", r.relation_type === "custom" ? (r.custom_label ?? "") : input.relationLabels[r.relation_type], `rel:${r.id}`);
-  for (const n of input.notes) if (n.document_id) link(nodeKey("note", n.id), nodeKey("document", n.document_id), "source", n.page ? `p. ${n.page}` : undefined);
-  for (const f of input.formulas) if (f.document_id) link(nodeKey("formula", f.id), nodeKey("document", f.document_id), "source");
-  for (const v of input.vocabulary) if (v.document_id) link(nodeKey("vocabulary", v.id), nodeKey("document", v.document_id), "source");
-  if (opts.includeSubjects) {
-    const withSubject = [
-      ...input.notes.map((n) => ["note", n.id, n.subject_id] as const),
-      ...input.documents.map((d) => ["document", d.id, d.subject_id] as const),
-      ...input.formulas.map((f) => ["formula", f.id, f.subject_id] as const),
-      ...input.vocabulary.map((v) => ["vocabulary", v.id, v.subject_id] as const),
-    ];
-    for (const [kind, id, sid] of withSubject) if (sid) link(nodeKey(kind, id), nodeKey("subject", sid), "subject");
+  for (const n of input.notes) cite(nodeKey("note", n.id), n.document_id, n.page);
+  for (const f of input.formulas) cite(nodeKey("formula", f.id), f.document_id, f.page);
+  for (const v of input.vocabulary) cite(nodeKey("vocabulary", v.id), v.document_id, v.page);
+  for (const c of input.flashcards) {
+    if (c.note_id) link(nodeKey("flashcard", c.id), nodeKey("note", c.note_id), "source");
+    cite(nodeKey("flashcard", c.id), c.source_document_id, c.source_page);
   }
+  if (opts.includeSubjects)
+    for (const n of [...nodes.values()])
+      if (n.subjectId && n.kind !== "subject" && n.kind !== "page") link(n.id, nodeKey("subject", n.subjectId), "subject");
   return { nodes: [...nodes.values()], edges: [...edges.values()] };
 }
 
 /** Nodes within `depth` steps of `center`, with the edges between them. */
-export function localGraph<G extends { nodes: GraphNode[]; edges: GraphEdge[] }>(g: G, center: string, depth = 1): { nodes: GraphNode[]; edges: GraphEdge[] } {
+export function localGraph(g: Graph, center: string, depth = 1): Graph {
   const adj = new Map<string, string[]>();
+  const push = (a: string, b: string) => {
+    const list = adj.get(a);
+    if (list) list.push(b);
+    else adj.set(a, [b]);
+  };
   for (const e of g.edges) {
-    adj.set(e.source, [...(adj.get(e.source) ?? []), e.target]);
-    adj.set(e.target, [...(adj.get(e.target) ?? []), e.source]);
+    push(e.source, e.target);
+    push(e.target, e.source);
   }
   const keep = new Set([center]);
   let frontier = [center];
@@ -113,66 +138,30 @@ export function localGraph<G extends { nodes: GraphNode[]; edges: GraphEdge[] }>
   return { nodes: g.nodes.filter((n) => keep.has(n.id)), edges: g.edges.filter((e) => keep.has(e.source) && keep.has(e.target)) };
 }
 
-/**
- * Deterministic force-directed layout (repulsion + springs + gravity).
- * Isolated nodes settle in a ring around the connected ones.
- */
-export function forceLayout(nodes: readonly { id: string }[], edges: readonly { source: string; target: string }[], iterations = 300): Map<string, { x: number; y: number }> {
-  const n = nodes.length;
-  const pos = new Map<string, { x: number; y: number; vx: number; vy: number }>();
-  const golden = Math.PI * (3 - Math.sqrt(5));
-  nodes.forEach((node, i) => {
-    const r = 60 * Math.sqrt(i + 1);
-    pos.set(node.id, { x: r * Math.cos(i * golden), y: r * Math.sin(i * golden), vx: 0, vy: 0 });
-  });
-  const list = [...pos.values()];
-  const springs = edges.map((e) => [pos.get(e.source), pos.get(e.target)] as const).filter(([a, b]) => a && b) as [typeof list[0], typeof list[0]][];
-  const REPULSION = 9000;
-  const SPRING = 0.02;
-  const LENGTH = 140;
-  const GRAVITY = 0.004;
-  for (let it = 0; it < iterations; it++) {
-    const cooling = 1 - it / iterations;
-    for (let i = 0; i < n; i++) {
-      const a = list[i];
-      for (let j = i + 1; j < n; j++) {
-        const b = list[j];
-        let dx = a.x - b.x;
-        let dy = a.y - b.y;
-        let d2 = dx * dx + dy * dy;
-        if (d2 < 1) {
-          dx = (i % 7) - 3 || 1;
-          dy = (j % 5) - 2 || 1;
-          d2 = dx * dx + dy * dy;
-        }
-        if (d2 > 640000) continue;
-        const f = REPULSION / d2;
-        const d = Math.sqrt(d2);
-        a.vx += (dx / d) * f;
-        a.vy += (dy / d) * f;
-        b.vx -= (dx / d) * f;
-        b.vy -= (dy / d) * f;
-      }
-    }
-    for (const [a, b] of springs) {
-      const dx = b.x - a.x;
-      const dy = b.y - a.y;
-      const d = Math.sqrt(dx * dx + dy * dy) || 1;
-      const f = SPRING * (d - LENGTH);
-      a.vx += (dx / d) * f;
-      a.vy += (dy / d) * f;
-      b.vx -= (dx / d) * f;
-      b.vy -= (dy / d) * f;
-    }
-    for (const p of list) {
-      p.vx -= p.x * GRAVITY;
-      p.vy -= p.y * GRAVITY;
-      const max = 30 * cooling + 1;
-      p.x += Math.max(-max, Math.min(max, p.vx));
-      p.y += Math.max(-max, Math.min(max, p.vy));
-      p.vx *= 0.6;
-      p.vy *= 0.6;
-    }
-  }
-  return new Map([...pos].map(([id, p]) => [id, { x: Math.round(p.x), y: Math.round(p.y) }]));
+export interface GraphFilter {
+  hiddenKinds?: ReadonlySet<GraphNodeKind>;
+  subjectId?: string | null;
+  /** Subjects of the chosen learning area; null means every area. */
+  areaSubjectIds?: ReadonlySet<string> | null;
+  hideIsolated?: boolean;
+  local?: { center: string; depth: number } | null;
+}
+
+/** What the graph view shows. The centre of a local graph is always kept. */
+export function filterGraph(g: Graph, f: GraphFilter): Graph & { degree: Map<string, number> } {
+  const center = f.local?.center;
+  let nodes = g.nodes.filter(
+    (n) =>
+      n.id === center ||
+      (!f.hiddenKinds?.has(n.kind) &&
+        (!f.subjectId || n.subjectId === f.subjectId) &&
+        (!f.areaSubjectIds || (n.subjectId !== null && f.areaSubjectIds.has(n.subjectId)))),
+  );
+  const ids = new Set(nodes.map((n) => n.id));
+  let edges = g.edges.filter((e) => ids.has(e.source) && ids.has(e.target));
+  if (f.local && ids.has(f.local.center)) ({ nodes, edges } = localGraph({ nodes, edges }, f.local.center, f.local.depth));
+  const degree = new Map<string, number>();
+  for (const e of edges) for (const id of [e.source, e.target]) degree.set(id, (degree.get(id) ?? 0) + 1);
+  if (f.hideIsolated) nodes = nodes.filter((n) => degree.has(n.id) || n.id === center);
+  return { nodes, edges, degree };
 }

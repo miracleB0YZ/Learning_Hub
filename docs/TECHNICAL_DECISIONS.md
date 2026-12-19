@@ -60,10 +60,21 @@
   formulas, vocabulary (and flashcards when related) as nodes; wiki links,
   typed relationships, "came from" source links and optional subjects as
   edges. Deleting an item removes its relationships (trigger).
-- **Canvas boards are visual only.** Arrows on a board never create
-  relationships. Boards reference items by id, so renames show up on boards.
-- Graph layout is a small deterministic force simulation in the browser
-  (`lib/knowledge/graph.ts`), reduced iterations above 150 and 400 items.
+- **Canvas boards are visual only.** Connections on a board never create
+  relationships by themselves; "Add to graph" does it explicitly. Boards
+  reference items by id, so renames show up on boards.
+- **Boards save differences, not the whole board** (`diffBoard`,
+  `saveBoardChanges`): one save at a time, additions before deletions, retried
+  after a failure. Another device's cards are never removed by a save.
+- Cards in a group are not confined to it; dropping a card in or out of a group
+  changes its membership. Deleting a group keeps its cards.
+- On touch screens only selected cards can be dragged, so swiping and pinching
+  over cards moves the view. Phones open boards in viewing mode.
+- Canvas images live in the private `canvas-images` bucket under the owner's
+  folder and are shown through signed links.
+- Graph layout uses `d3-force` (`lib/knowledge/graph-layout.ts`), starting from
+  fixed positions so the same graph settles the same way. It is drawn on a 2D
+  canvas, so React doesn't re-render while it moves.
 
 ## Testing
 - Unit tests run TypeScript directly with `node --test` (no build step).

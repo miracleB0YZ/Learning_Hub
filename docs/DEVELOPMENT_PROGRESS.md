@@ -1,5 +1,16 @@
 # Development progress
 
+## 2026-12-19: Knowledge Workspace redesign
+
+| Task | Status | Verified by |
+|---|---|---|
+| Canvas | COMPLETE | Browser: move, resize, connect, label, group, duplicate, undo, page and image cards, reload, failed save and recovery, board duplicate and delete. |
+| Graph | COMPLETE | Browser: global and local view, search, filters, highlighting, 1,500 synthetic notes. |
+| Canvas to graph | COMPLETE | Browser: a board connection appears in the graph only after "Add to graph". |
+| Phone and tablet | COMPLETE (emulated touch) | Pan, pinch, edit, undo, item details at 390×844 and 820×1180. Not tested on real devices. |
+| Image migration | COMPLETE locally / BLOCKED for production | `npm run test:db` covers the new checks, bucket and policies. |
+| Integration tests | NOT RUN | Updated for the new saving, but they need Docker. |
+
 ## 2026-12-18: overnight work order
 
 | Task | Status | Verified by |

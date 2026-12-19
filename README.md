@@ -59,7 +59,8 @@ things work the way they do.
 - **Review Center**: FSRS-6 (21 weights, 90% retention), decks, cards,
   intervals on the grade buttons, append-only review history.
 - **Knowledge Workspace**: derived knowledge graph, typed relationships,
-  canvas boards (visual only), formulas, vocabulary.
+  canvas boards (visual unless a connection is added to the graph), formulas,
+  vocabulary.
 - **Search** (Ctrl K), live dashboard, Learning Progress, subject workspaces.
 
 ## Running against a local Supabase (no production data)
@@ -91,8 +92,8 @@ in the local Studio or by running the integration tests once
    - Recommended: enable MFA (TOTP) for the owner.
 3. Apply `supabase/migrations/*.sql` in filename order (Dashboard → SQL Editor,
    or `supabase db push`). Apply the single-owner guard after the owner exists.
-   All three migrations only add objects; none of them deletes or rewrites
-   existing rows.
+   The migrations only add objects or widen checks; none of them deletes or
+   rewrites existing rows.
 
 ## Tests
 

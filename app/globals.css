@@ -149,3 +149,56 @@ body {
 .react-flow__node:focus-visible {
   outline: none;
 }
+
+/* Canvas connection points: quiet until a card is hovered, selected or being connected to. */
+.canvas-stage .canvas-handle {
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--color-surface);
+  background: var(--color-blue);
+  opacity: 0;
+  transition: opacity 120ms;
+}
+.canvas-stage .react-flow__node:hover > .canvas-handle,
+.canvas-stage .react-flow__node.selected > .canvas-handle,
+.canvas-stage .canvas-handle.connectingfrom,
+.canvas-stage .canvas-handle.connectingto {
+  opacity: 1;
+}
+.canvas-stage.canvas-viewing .canvas-handle {
+  visibility: hidden;
+}
+@media (pointer: coarse) {
+  .canvas-stage .canvas-handle {
+    width: 20px;
+    height: 20px;
+  }
+  .canvas-stage .react-flow__resize-control.handle {
+    width: 16px;
+    height: 16px;
+  }
+  .canvas-stage .react-flow__controls-button {
+    width: 40px;
+    height: 40px;
+  }
+}
+.canvas-stage .react-flow__edge-path {
+  stroke: #475467;
+  stroke-width: 1.75;
+}
+.canvas-stage .react-flow__edge.selected .react-flow__edge-path {
+  stroke: var(--color-blue);
+  stroke-width: 2.5;
+}
+.canvas-stage .note-prose h1 { font-size: 1.15rem; }
+.canvas-stage .note-prose h2 { font-size: 1.05rem; }
+.canvas-stage .note-prose h3 { font-size: 1rem; }
+/* Groups draw their own frame; drop the library's default box. */
+.canvas-stage .react-flow__node-group,
+.canvas-stage .react-flow__node-group.selected {
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  text-align: left;
+}

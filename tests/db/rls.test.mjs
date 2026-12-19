@@ -223,3 +223,41 @@ describe("single-owner guard", () => {
     await expectDenied(OWNER, "select public.enforce_single_owner()", [], /permission denied|trigger functions/);
   });
 });
+
+describe("canvas images migration", () => {
+  const BOARD = "30000000-0000-4000-8000-000000000001";
+  const insert = (type, extra = {}) => {
+    const v = { ref_type: null, ref_id: null, style: {}, ...extra };
+    return db.query("insert into canvas_nodes (board_id, node_type, ref_type, ref_id, style) values ($1, $2, $3, $4, $5) returning id", [BOARD, type, v.ref_type, v.ref_id, JSON.stringify(v.style)]);
+  };
+
+  before(() => as(OWNER, () => db.query("insert into boards (id, title) values ($1, 'Circuits')", [BOARD]), { keep: true }));
+
+  test("every earlier node type is still accepted", async () => {
+    await as(OWNER, async () => {
+      await insert("text");
+      await insert("group");
+      for (const type of ["note", "formula", "vocabulary", "document"]) await insert(type, { ref_type: type, ref_id: OWNER });
+    });
+  });
+
+  test("an image needs a stored file, and references keep their rules", async () => {
+    await as(OWNER, () => insert("image", { style: { image: `${OWNER}/a.png` } }));
+    await expectDenied(OWNER, "insert into canvas_nodes (board_id, node_type) values ($1, 'image')", [BOARD], /canvas_nodes_image_check/);
+    await expectDenied(OWNER, "insert into canvas_nodes (board_id, node_type) values ($1, 'note')", [BOARD], /canvas_nodes_reference_check/);
+    await expectDenied(OWNER, "insert into canvas_nodes (board_id, node_type) values ($1, 'video')", [BOARD], /canvas_nodes_node_type_check/);
+  });
+
+  test("the image bucket is private and only the owner's folder is writable", async () => {
+    assert.deepEqual(await rows("select public from storage.buckets where id = 'canvas-images'"), [{ public: false }]);
+    const upload = "insert into storage.objects (bucket_id, name) values ('canvas-images', $1)";
+    await as(OWNER, () => db.query(upload, [`${OWNER}/a.png`]));
+    await expectDenied(INTRUDER, upload, [`${OWNER}/b.png`]);
+    await expectDenied("anon", upload, [`${OWNER}/c.png`]);
+  });
+
+  test("another account can't see the owner's board or add to it", async () => {
+    assert.equal((await as(INTRUDER, () => rows("select id from boards"))).length, 0);
+    await expectDenied(INTRUDER, "insert into canvas_nodes (board_id, node_type) values ($1, 'text')", [BOARD]);
+  });
+});

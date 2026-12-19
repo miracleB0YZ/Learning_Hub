@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildGraph, forceLayout, type GraphInput, localGraph } from "../../lib/knowledge/graph.ts";
+import { createLayout, settle } from "../../lib/knowledge/graph-layout.ts";
+import { buildGraph, filterGraph, type GraphInput, localGraph } from "../../lib/knowledge/graph.ts";
 
 const input: GraphInput = {
   notes: [
@@ -50,10 +51,48 @@ test("local graph keeps neighbours up to the given depth", () => {
 
 test("layout is deterministic and keeps connected nodes closer than unrelated ones", () => {
   const g = buildGraph(input);
-  const a = forceLayout(g.nodes, g.edges);
-  const b = forceLayout(g.nodes, g.edges);
-  assert.deepEqual([...a], [...b]);
+  const run = () => {
+    const l = createLayout(g.nodes, g.edges);
+    settle(l);
+    return new Map(l.nodes.map((n) => [n.id, { x: n.x, y: n.y }]));
+  };
+  const a = run();
+  assert.deepEqual([...a], [...run()]);
   const dist = (x: string, y: string) => Math.hypot(a.get(x)!.x - a.get(y)!.x, a.get(x)!.y - a.get(y)!.y);
   assert.ok(dist("note:n1", "note:n2") < dist("note:n2", "note:n3"));
   for (const p of a.values()) assert.ok(Number.isFinite(p.x) && Number.isFinite(p.y));
+});
+
+test("cited pages appear between an item and its document, and only when cited", () => {
+  const g = buildGraph(input, { includePages: true });
+  const page = g.nodes.find((n) => n.kind === "page")!;
+  assert.equal(g.nodes.filter((n) => n.kind === "page").length, 1);
+  assert.equal(page.href, "/reader/d1?page=12");
+  assert.ok(g.edges.some((e) => e.kind === "source" && e.source === "note:n1" && e.target === page.id));
+  assert.ok(g.edges.some((e) => e.kind === "page" && e.source === page.id && e.target === "document:d1"));
+  assert.ok(!g.edges.some((e) => e.source === "note:n1" && e.target === "document:d1"));
+});
+
+test("flashcards connect to the note and document they came from", () => {
+  const g = buildGraph({ ...input, flashcards: [{ id: "c1", front: "Ohm?", deck_id: "k", note_id: "n1", source_document_id: "d1", source_page: 12 }] });
+  assert.deepEqual(g.edges.filter((e) => e.source === "flashcard:c1").map((e) => e.target).sort(), ["document:d1", "note:n1"]);
+});
+
+test("filters by subject, learning area, type and isolation", () => {
+  const g = buildGraph(input);
+  const ids = (f: Parameters<typeof filterGraph>[1]) => filterGraph(g, f).nodes.map((n) => n.id).sort();
+  assert.deepEqual(ids({ subjectId: "s1" }), ["document:d1", "note:n1", "note:n2"]);
+  assert.deepEqual(ids({ areaSubjectIds: new Set() }), []);
+  assert.deepEqual(ids({ hiddenKinds: new Set(["note"]) }), ["document:d1", "formula:f1"]);
+  assert.deepEqual(ids({ hideIsolated: true }), ["document:d1", "formula:f1", "note:n1", "note:n2"]);
+  // The centre of a local graph stays even when a filter would hide it.
+  assert.deepEqual(ids({ local: { center: "note:n3", depth: 1 }, subjectId: "s1" }), ["note:n3"]);
+});
+
+test("placed nodes stay put when the graph is laid out again", () => {
+  const g = buildGraph(input);
+  const l = createLayout(g.nodes, g.edges, new Map(), new Map([["note:n1", { x: 500, y: -40 }]]));
+  assert.deepEqual([l.byId.get("note:n1")!.x, l.byId.get("note:n1")!.y], [500, -40]);
+  const near = l.byId.get("note:n2")!;
+  assert.ok(Math.hypot(near.x - 500, near.y + 40) < 60);
 });

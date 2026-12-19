@@ -9,570 +9,690 @@ import {
   type Connection,
   ConnectionMode,
   Controls,
-  type Edge,
-  Handle,
+  type EdgeChangeset,
   MarkerType,
   MiniMap,
-  type Node,
-  NodeResizer,
-  type NodeProps,
+  type NodeChangeset,
   Panel,
-  Position,
   ReactFlow,
   ReactFlowProvider,
+  SelectionMode,
   useEdgesState,
   useNodesState,
   useReactFlow,
   type Viewport,
 } from "@xyflow/react";
-import katex from "katex";
-import { ArrowLeft, BookOpen, Copy, FileText, Frame, Languages, Maximize2, NotebookPen, Sigma, StickyNote, Trash2, Type } from "lucide-react";
-import Link from "next/link";
-import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { BookOpen, BoxSelect, Check, FileText, Frame, Hand, ImagePlus, Languages, NotebookPen, Pencil, Plus, Redo2, Sigma, Type, Undo2 } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CloudRequired, ErrorBlock, LoadingBlock } from "@/components/data/states";
-import { Button, LinkButton } from "@/components/ui/button";
-import { Dialog } from "@/components/ui/dialog";
+import { BoardSwitcher } from "@/components/knowledge/canvas/board-switcher";
+import { EdgeInspector, IconButton, NodeInspector } from "@/components/knowledge/canvas/inspector";
+import { nodeTypes } from "@/components/knowledge/canvas/nodes";
+import { PromoteDialog, type Promotion } from "@/components/knowledge/canvas/promote-dialog";
+import { type PickerKind, SourcePicker } from "@/components/knowledge/canvas/source-picker";
+import { CanvasContext, type CanvasContextValue, type CEdge, type CNode, COLORS } from "@/components/knowledge/canvas/types";
+import { LAST_BOARD_KEY } from "@/components/knowledge/workspace";
+import { LinkButton } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
-import { Label, Select, TextInput } from "@/components/ui/fields";
+import { Menu, MenuItem } from "@/components/ui/menu";
 import { useAsync, useDebouncedCallback } from "@/lib/hooks/use-async";
 import { useDb } from "@/lib/hooks/use-db";
-import { type CanvasNodeData, DEFAULT_SIZE, duplicate, type FlowNodeLike, flowToRows, rowsToFlow } from "@/lib/knowledge/canvas";
-import { type Board, type CanvasColor, type CanvasNodeType, type EdgeDirection, loadBoard, renameBoard, saveBoard } from "@/lib/services/boards";
-import { listDocuments } from "@/lib/services/documents";
-import { listFormulas, listVocabulary } from "@/lib/services/knowledge";
+import { useLocalValue } from "@/lib/hooks/use-local-value";
+import { useMedia } from "@/lib/hooks/use-media";
+import {
+  type CanvasNodeData,
+  DEFAULT_SIZE,
+  diffBoard,
+  duplicate,
+  flowToRows,
+  groupNodes,
+  groupsFirst,
+  hasChanges,
+  promotable,
+  removeNodes,
+  rowsToFlow,
+  settleIntoGroups,
+  sidesBetween,
+  snapshot,
+} from "@/lib/knowledge/canvas";
+import { type CanvasNodeRow, type CanvasNodeType, type EdgeDirection, loadBoard, saveBoardChanges } from "@/lib/services/boards";
+import { emptyLookup, IMAGE_ACCEPT, loadSources, type SourceLookup, type SourceRefs, uploadImage } from "@/lib/services/canvas-sources";
 import { noteTitles } from "@/lib/services/notes";
 
-type CNode = Node<CanvasNodeData, CanvasNodeType>;
-type CEdge = Edge<{ direction: EdgeDirection; label: string }>;
-
-const COLORS: Record<CanvasColor, { bg: string; border: string; label: string }> = {
-  default: { bg: "#FFFFFF", border: "#E5E7EB", label: "White" },
-  blue: { bg: "#EFF4FF", border: "#93B4F5", label: "Blue" },
-  green: { bg: "#EDF8F1", border: "#86CFA0", label: "Green" },
-  yellow: { bg: "#FEF9E7", border: "#F2D675", label: "Yellow" },
-  pink: { bg: "#FDF0F7", border: "#F0A6CC", label: "Pink" },
-  purple: { bg: "#F4EFFE", border: "#C4B0F5", label: "Purple" },
-  gray: { bg: "#F2F4F7", border: "#D0D5DD", label: "Gray" },
-};
-
-/** Titles of referenced items, looked up live so renames show up on boards. */
-interface Lookup {
-  notes: Map<string, string>;
-  documents: Map<string, string>;
-  formulas: Map<string, { title: string; latex: string }>;
-  vocabulary: Map<string, { term: string; reading: string; meaning: string }>;
-}
-const LookupContext = createContext<Lookup | null>(null);
-
-function useCanvasNodeText(id: string) {
-  const { updateNodeData } = useReactFlow<CNode, CEdge>();
-  return useCallback((text: string) => updateNodeData(id, { text }), [id, updateNodeData]);
-}
-
-function Shell({ id, data, selected, children, minW = 120, minH = 60 }: { id: string; data: CanvasNodeData; selected: boolean; children: React.ReactNode; minW?: number; minH?: number }) {
-  const c = COLORS[data.color] ?? COLORS.default;
-  return (
-    <>
-      <NodeResizer isVisible={selected} minWidth={minW} minHeight={minH} color="#2563EB" />
-      {[Position.Top, Position.Right, Position.Bottom, Position.Left].map((p) => (
-        <Handle key={p} id={p} type="source" position={p} className="!size-2.5 !border-2 !border-white !bg-blue" />
-      ))}
-      <div className="h-full w-full overflow-hidden rounded-[10px] border shadow-sm" style={{ background: c.bg, borderColor: selected ? "#2563EB" : c.border }} data-node-id={id}>
-        {children}
-      </div>
-    </>
-  );
-}
-
-const TextNode = memo(function TextNode({ id, data, selected }: NodeProps<CNode>) {
-  const setText = useCanvasNodeText(id);
-  return (
-    <Shell id={id} data={data} selected={selected}>
-      <textarea
-        className="nodrag h-full w-full resize-none bg-transparent p-3 text-sm text-ink outline-none"
-        value={data.text}
-        placeholder="Type an idea…"
-        onChange={(e) => setText(e.target.value)}
-        aria-label="Text"
-      />
-    </Shell>
-  );
-});
-
-function RefCard({ icon: Icon, title, subtitle, href, missing }: { icon: typeof FileText; title: string; subtitle?: string; href?: string; missing?: boolean }) {
-  return (
-    <div className="flex h-full flex-col gap-1 p-3">
-      <div className="flex items-start gap-2">
-        <Icon className="mt-0.5 size-4 shrink-0 text-blue" aria-hidden />
-        <p className={`line-clamp-3 text-sm font-medium ${missing ? "text-muted line-through" : "text-ink"}`}>{title}</p>
-      </div>
-      {subtitle && <p className="line-clamp-2 text-xs text-muted">{subtitle}</p>}
-      {href && !missing && (
-        <Link href={href} className="nodrag mt-auto self-start text-xs text-blue hover:underline">Open</Link>
-      )}
-      {missing && <p className="mt-auto text-xs text-muted">This item was deleted.</p>}
-    </div>
-  );
-}
-
-const NoteNode = memo(function NoteNode({ id, data, selected }: NodeProps<CNode>) {
-  const lookup = useContext(LookupContext);
-  const title = lookup?.notes.get(data.refId ?? "");
-  return (
-    <Shell id={id} data={data} selected={selected}>
-      <RefCard icon={NotebookPen} title={title ?? data.text ?? "Note"} subtitle="Note" href={`/notes/${data.refId}`} missing={lookup ? !title : false} />
-    </Shell>
-  );
-});
-
-const DocumentNode = memo(function DocumentNode({ id, data, selected, type }: NodeProps<CNode>) {
-  const lookup = useContext(LookupContext);
-  const title = lookup?.documents.get(data.refId ?? "");
-  const page = type === "page" ? data.refPage : null;
-  return (
-    <Shell id={id} data={data} selected={selected}>
-      <RefCard
-        icon={page ? FileText : BookOpen}
-        title={title ?? data.text ?? "Document"}
-        subtitle={page ? `Page ${page}` : "Document"}
-        href={page ? `/reader/${data.refId}?page=${page}` : `/library/${data.refId}`}
-        missing={lookup ? !title : false}
-      />
-    </Shell>
-  );
-});
-
-const FormulaNode = memo(function FormulaNode({ id, data, selected }: NodeProps<CNode>) {
-  const lookup = useContext(LookupContext);
-  const f = lookup?.formulas.get(data.refId ?? "");
-  const html = useMemo(() => (f ? katex.renderToString(f.latex, { throwOnError: false, displayMode: true }) : ""), [f]);
-  return (
-    <Shell id={id} data={data} selected={selected}>
-      <div className="flex h-full flex-col p-3">
-        <div className="flex items-center gap-2 text-sm font-medium text-ink">
-          <Sigma className="size-4 text-green" aria-hidden /> {f?.title ?? data.text ?? "Formula"}
-        </div>
-        {f ? <div className="overflow-hidden text-sm" dangerouslySetInnerHTML={{ __html: html }} /> : lookup && <p className="text-xs text-muted">This formula was deleted.</p>}
-      </div>
-    </Shell>
-  );
-});
-
-const VocabularyNode = memo(function VocabularyNode({ id, data, selected }: NodeProps<CNode>) {
-  const lookup = useContext(LookupContext);
-  const v = lookup?.vocabulary.get(data.refId ?? "");
-  return (
-    <Shell id={id} data={data} selected={selected}>
-      <div className="flex h-full flex-col gap-0.5 p-3">
-        <div className="flex items-center gap-2"><Languages className="size-4 text-[#B45309]" aria-hidden /><span className="text-base font-medium">{v?.term ?? data.text}</span></div>
-        {v?.reading && <p className="text-xs text-muted">{v.reading}</p>}
-        {v?.meaning && <p className="line-clamp-2 text-sm">{v.meaning}</p>}
-        {!v && lookup && <p className="text-xs text-muted">This entry was deleted.</p>}
-      </div>
-    </Shell>
-  );
-});
-
-const GroupNode = memo(function GroupNode({ id, data, selected }: NodeProps<CNode>) {
-  const setText = useCanvasNodeText(id);
-  const c = COLORS[data.color] ?? COLORS.default;
-  return (
-    <>
-      <NodeResizer isVisible={selected} minWidth={200} minHeight={140} color="#2563EB" />
-      <div className="h-full w-full rounded-[14px] border-2 border-dashed" style={{ background: `${c.bg}aa`, borderColor: selected ? "#2563EB" : c.border }}>
-        <input
-          className="nodrag m-2 w-[calc(100%-1rem)] bg-transparent text-sm font-semibold text-navy outline-none"
-          value={data.text}
-          placeholder="Group name"
-          onChange={(e) => setText(e.target.value)}
-          aria-label="Group name"
-        />
-      </div>
-    </>
-  );
-});
-
-const nodeTypes = { text: TextNode, note: NoteNode, document: DocumentNode, page: DocumentNode, formula: FormulaNode, vocabulary: VocabularyNode, group: GroupNode };
+const INK = "#475467";
+/** Leaves room for the board name above and the tools below. */
+const FIT = { padding: { top: "64px", bottom: "72px", x: "24px" }, maxZoom: 1.2 } as const;
+const noRefs = (): SourceRefs => ({ note: [], document: [], formula: [], vocabulary: [], image: [] });
 
 function edgeVisual(e: CEdge): CEdge {
   const dir = e.data?.direction ?? "forward";
-  const marker = { type: MarkerType.ArrowClosed, color: "#173253", width: 18, height: 18 };
+  const marker = { type: MarkerType.ArrowClosed, color: INK, width: 18, height: 18 };
   return {
     ...e,
     label: e.data?.label || undefined,
     markerEnd: dir === "forward" || dir === "both" ? marker : undefined,
     markerStart: dir === "backward" || dir === "both" ? marker : undefined,
-    style: { stroke: "#173253", strokeWidth: 1.5 },
+    interactionWidth: 28,
     labelStyle: { fontSize: 12, fill: "#172033" },
     labelBgStyle: { fill: "#FFFFFF" },
     labelBgPadding: [6, 3],
+    labelBgBorderRadius: 4,
   };
 }
 
+function refsOf(nodes: readonly Pick<CanvasNodeRow, "ref_type" | "ref_id" | "style">[]): SourceRefs {
+  const ids = (type: CanvasNodeRow["ref_type"]) => [...new Set(nodes.filter((n) => n.ref_type === type && n.ref_id).map((n) => n.ref_id!))];
+  const images = nodes.map((n) => n.style?.image).filter((p): p is string => typeof p === "string");
+  return { note: ids("note"), document: ids("document"), formula: ids("formula"), vocabulary: ids("vocabulary"), image: [...new Set(images)] };
+}
+
+const mergeSources = (a: SourceLookup, b: SourceLookup): SourceLookup => ({
+  note: { ...a.note, ...b.note },
+  document: { ...a.document, ...b.document },
+  formula: { ...a.formula, ...b.formula },
+  vocabulary: { ...a.vocabulary, ...b.vocabulary },
+  image: { ...a.image, ...b.image },
+});
+
+const held = new WeakMap<CNode, CNode>();
+/** Remembers its result, so a card that didn't change isn't drawn again. */
+function heldUnlessSelected(node: CNode): CNode {
+  if (node.selected) return node;
+  let copy = held.get(node);
+  if (!copy) held.set(node, (copy = { ...node, draggable: false }));
+  return copy;
+}
+
+type Loaded = NonNullable<Awaited<ReturnType<typeof loadBoard>>> & { sources: SourceLookup; titles: { id: string; title: string }[]; startedAt: number };
+
 export function CanvasEditor({ boardId }: { boardId: string }) {
   const db = useDb();
-  const data = useAsync(async () => {
+  const [lastBoard, setLastBoard] = useLocalValue(LAST_BOARD_KEY);
+  const data = useAsync(async (): Promise<Loaded | null> => {
     if (!db) return null;
-    const [board, notes, docs, formulas, vocab] = await Promise.all([loadBoard(db, boardId), noteTitles(db), listDocuments(db, { sort: "title" }), listFormulas(db), listVocabulary(db)]);
-    return {
-      board,
-      lookup: {
-        notes: new Map(notes.map((n) => [n.id, n.title])),
-        documents: new Map(docs.map((d) => [d.id, d.title])),
-        formulas: new Map(formulas.map((f) => [f.id, { title: f.title, latex: f.latex }])),
-        vocabulary: new Map(vocab.map((v) => [v.id, { term: v.term, reading: v.reading, meaning: v.meaning }])),
-      } satisfies Lookup,
-      pickers: { notes, docs, formulas, vocab },
-    };
+    const startedAt = performance.now();
+    const [board, titles] = await Promise.all([loadBoard(db, boardId), noteTitles(db)]);
+    if (!board) return null;
+    return { ...board, titles, sources: await loadSources(db, refsOf(board.nodes)), startedAt };
   }, [db, boardId]);
 
-  if (!db) return <CloudRequired feature="Canvas boards" />;
-  if (data.status === "error") return <ErrorBlock message={data.error} onRetry={data.reload} />;
-  if (data.status === "loading" && !data.data) return <LoadingBlock rows={3} />;
-  if (!data.data?.board)
+  const found = data.data?.board.id;
+  useEffect(() => {
+    if (found) setLastBoard(found);
+    else if (data.status === "ready" && lastBoard === boardId) setLastBoard(null);
+  }, [found, data.status, lastBoard, boardId, setLastBoard]);
+
+  if (!db) return <div className="p-6"><CloudRequired feature="Canvas boards" /></div>;
+  if (data.status === "error" && !data.data) return <div className="p-6"><ErrorBlock message={data.error} onRetry={data.reload} /></div>;
+  if (data.status === "loading" && !data.data) return <div className="p-6"><LoadingBlock rows={3} /></div>;
+  if (!data.data)
     return (
-      <EmptyState icon={Frame} title="Board not found" description="It may have been deleted.">
-        <LinkButton href="/knowledge/boards" size="sm">All boards</LinkButton>
-      </EmptyState>
+      <div className="p-6">
+        <EmptyState icon={Frame} title="Board not found" description="It may have been deleted.">
+          <LinkButton href="/knowledge/boards" size="sm">All boards</LinkButton>
+        </EmptyState>
+      </div>
     );
   return (
-    <LookupContext.Provider value={data.data.lookup}>
-      <ReactFlowProvider>
-        <Editor key={data.data.board.board.id} loaded={data.data.board} pickers={data.data.pickers} />
-      </ReactFlowProvider>
-    </LookupContext.Provider>
+    <ReactFlowProvider key={data.data.board.id}>
+      <Editor loaded={data.data} reload={data.reload} />
+    </ReactFlowProvider>
   );
 }
 
-type Pickers = {
-  notes: { id: string; title: string }[];
-  docs: { id: string; title: string; page_count: number | null }[];
-  formulas: { id: string; title: string }[];
-  vocab: { id: string; term: string }[];
-};
+type SaveStatus = "saved" | "saving" | "unsaved" | "error";
+const RETRY_MS = 8000;
+const HISTORY = 60;
 
-function Editor({ loaded, pickers }: { loaded: NonNullable<Awaited<ReturnType<typeof loadBoard>>>; pickers: Pickers }) {
+interface Moment {
+  nodes: CNode[];
+  edges: CEdge[];
+}
+
+const ADD: { kind: PickerKind; label: string; icon: typeof FileText }[] = [
+  { kind: "note", label: "Note", icon: NotebookPen },
+  { kind: "document", label: "Textbook", icon: BookOpen },
+  { kind: "page", label: "PDF page", icon: FileText },
+  { kind: "formula", label: "Formula", icon: Sigma },
+  { kind: "vocabulary", label: "Vocabulary", icon: Languages },
+];
+
+function Editor({ loaded, reload }: { loaded: Loaded; reload: () => Promise<void> }) {
   const db = useDb()!;
+  const router = useRouter();
   const flow = useReactFlow<CNode, CEdge>();
-  const initial = useMemo(() => rowsToFlow(loaded.nodes, loaded.edges), [loaded]);
-  const [nodes, setNodes, onNodesChange] = useNodesState<CNode>(initial.nodes as CNode[]);
-  const [edges, setEdges, onEdgesChange] = useEdgesState<CEdge>((initial.edges as CEdge[]).map(edgeVisual));
-  const [board, setBoard] = useState<Board>(loaded.board);
+  const phone = useMedia("(max-width: 639px)");
+  const touchScreen = useMedia("(pointer: coarse)");
+
+  const initial = useMemo(() => {
+    const f = rowsToFlow(loaded.nodes, loaded.edges);
+    return { nodes: f.nodes as CNode[], edges: (f.edges as CEdge[]).map(edgeVisual) };
+  }, [loaded]);
+  const [nodes, setNodes, onNodesChange] = useNodesState<CNode>(initial.nodes);
+  const [edges, setEdges, onEdgesChange] = useEdgesState<CEdge>(initial.edges);
+  const [added, setAdded] = useState<SourceLookup>(emptyLookup);
+  const sources = useMemo(() => mergeSources(added, loaded.sources), [added, loaded.sources]);
+
   const [title, setTitle] = useState(loaded.board.title);
-  const [status, setStatus] = useState<"saved" | "saving" | "unsaved" | "error">("saved");
-  const [picker, setPicker] = useState<null | "note" | "document" | "page" | "formula" | "vocabulary">(null);
-  const [edgeEdit, setEdgeEdit] = useState<CEdge | null>(null);
-  const viewport = useRef<Viewport | null>(loaded.board.viewport);
-  const first = useRef(true);
-  const canvasRef = useRef<HTMLDivElement>(null);
+  const [status, setStatus] = useState<SaveStatus>("saved");
+  const [problem, setProblem] = useState<string | null>(null);
+  // Phones start in viewing mode, so scrolling around can't move cards by accident.
+  const [editMode, setEditMode] = useState<boolean | null>(null);
+  const editable = editMode ?? !phone;
+  const [selecting, setSelecting] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [picker, setPicker] = useState<PickerKind | null>(null);
+  const [promotion, setPromotion] = useState<Promotion | null>(null);
+  const [promoted, setPromoted] = useState(0);
+  const [history, setHistory] = useState({ undo: 0, redo: 0 });
+  const past = useRef<{ undo: Moment[]; redo: Moment[] }>({ undo: [], redo: [] });
+  const stage = useRef<HTMLDivElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
 
-  const persist = useCallback(async () => {
-    setStatus("saving");
-    try {
-      const rows = flowToRows(board.id, flow.getNodes() as unknown as FlowNodeLike[], flow.getEdges() as never);
-      await saveBoard(db, board.id, { ...rows, viewport: viewport.current });
-      setStatus("saved");
-    } catch {
-      setStatus("error");
+  // The newest state, readable from timers and event handlers.
+  const latest = useRef<Moment>({ nodes, edges });
+  useLayoutEffect(() => {
+    latest.current = { nodes, edges };
+  }, [nodes, edges]);
+
+  // On touch screens only selected cards move. Swiping or pinching on any other
+  // card moves the view, as it does on empty space.
+  const shownNodes = useMemo(() => (touchScreen ? nodes.map(heldUnlessSelected) : nodes), [touchScreen, nodes]);
+
+  // --- Saving ---------------------------------------------------------------
+
+  const boardId = loaded.board.id;
+  const [firstSnapshot] = useState(() => snapshot(flowToRows(boardId, initial.nodes, initial.edges)));
+  const saved = useRef(firstSnapshot);
+  const viewport = useRef<{ value: Viewport | null; dirty: boolean }>({ value: loaded.board.viewport, dirty: false });
+  const edits = useRef({ count: 0, savedCount: 0, lastSavedAt: 0 });
+  const queue = useRef<Promise<void>>(Promise.resolve());
+
+  const saveNow = useCallback(async () => {
+    const count = edits.current.count;
+    const rows = flowToRows(boardId, latest.current.nodes, latest.current.edges);
+    const changes = diffBoard(saved.current, rows);
+    const moved = viewport.current.dirty ? viewport.current.value : null;
+    if (hasChanges(changes) || moved) {
+      setStatus("saving");
+      viewport.current.dirty = false;
+      try {
+        await saveBoardChanges(db, boardId, changes, moved ?? undefined);
+      } catch (e) {
+        if (moved) viewport.current.dirty = true;
+        setProblem(e instanceof Error ? e.message : "The board could not be saved.");
+        setStatus("error");
+        return;
+      }
+      saved.current = snapshot(rows);
+      edits.current.lastSavedAt = performance.now();
     }
-  }, [board.id, db, flow]);
-  const save = useDebouncedCallback(persist, 1000);
+    edits.current.savedCount = count;
+    setProblem(null);
+    setStatus(edits.current.count === count ? "saved" : "unsaved");
+  }, [boardId, db]);
 
-  // Save after any change to nodes or edges (not on first render).
+  // One save at a time: an older save can never finish after a newer one.
+  const enqueueSave = useCallback(() => {
+    queue.current = queue.current.then(saveNow);
+  }, [saveNow]);
+  const { call: saveSoon, flush } = useDebouncedCallback(enqueueSave, 900);
+  const saveAndWait = useCallback(async () => {
+    flush();
+    await queue.current;
+  }, [flush]);
+
+  const touch = useCallback(() => {
+    edits.current.count++;
+    setStatus((s) => (s === "error" ? s : "unsaved"));
+    saveSoon();
+  }, [saveSoon]);
+
   useEffect(() => {
-    if (first.current) {
-      first.current = false;
-      return;
-    }
-    setStatus("unsaved");
-    save.call();
-  }, [nodes, edges, save]);
+    if (status !== "error") return;
+    const timer = setTimeout(enqueueSave, RETRY_MS);
+    window.addEventListener("online", enqueueSave);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("online", enqueueSave);
+    };
+  }, [status, enqueueSave]);
+
+  useEffect(() => {
+    const onHide = () => document.visibilityState === "hidden" && flush();
+    const onLeave = (e: BeforeUnloadEvent) => {
+      if (edits.current.count === edits.current.savedCount) return;
+      flush();
+      e.preventDefault();
+    };
+    document.addEventListener("visibilitychange", onHide);
+    window.addEventListener("beforeunload", onLeave);
+    return () => {
+      document.removeEventListener("visibilitychange", onHide);
+      window.removeEventListener("beforeunload", onLeave);
+    };
+  }, [flush]);
+
+  // Returning to a board reads it again. Take the stored version only when
+  // nothing here is waiting to be saved and it was read after our last save.
+  const applied = useRef(loaded);
+  useEffect(() => {
+    if (applied.current === loaded) return;
+    applied.current = loaded;
+    const { count, savedCount, lastSavedAt } = edits.current;
+    if (count !== savedCount || loaded.startedAt < lastSavedAt) return;
+    saved.current = snapshot(flowToRows(boardId, initial.nodes, initial.edges));
+    past.current = { undo: [], redo: [] };
+    setHistory({ undo: 0, redo: 0 });
+    setNodes(initial.nodes);
+    setEdges(initial.edges);
+    setTitle(loaded.board.title);
+  }, [loaded, initial, boardId, setNodes, setEdges]);
+
+  // --- Undo -----------------------------------------------------------------
+
+  const syncHistory = useCallback(() => setHistory({ undo: past.current.undo.length, redo: past.current.redo.length }), []);
+  const checkpoint = useCallback(() => {
+    const { undo } = past.current;
+    const top = undo[undo.length - 1];
+    if (top && top.nodes === latest.current.nodes && top.edges === latest.current.edges) return;
+    past.current = { undo: [...undo.slice(1 - HISTORY), latest.current], redo: [] };
+    syncHistory();
+  }, [syncHistory]);
+
+  const step = useCallback(
+    (from: "undo" | "redo") => {
+      const moment = past.current[from].pop();
+      if (!moment) return;
+      past.current[from === "undo" ? "redo" : "undo"].push(latest.current);
+      setEditingId(null);
+      setNodes(moment.nodes);
+      setEdges(moment.edges);
+      syncHistory();
+      touch();
+    },
+    [setNodes, setEdges, syncHistory, touch],
+  );
+
+  // --- Editing --------------------------------------------------------------
+
+  const handleNodesChange = useCallback(
+    (changes: NodeChangeset<CNode>) => {
+      onNodesChange(changes);
+      // Selecting and measuring are not edits.
+      if (changes.toArray().some((c) => c.type !== "select" && (c.type !== "dimensions" || c.resizing !== undefined))) touch();
+    },
+    [onNodesChange, touch],
+  );
+  const handleEdgesChange = useCallback(
+    (changes: EdgeChangeset<CEdge>) => {
+      onEdgesChange(changes);
+      if (changes.toArray().some((c) => c.type !== "select")) touch();
+    },
+    [onEdgesChange, touch],
+  );
+
+  const setText = useCallback(
+    (id: string, text: string) => {
+      setNodes((ns) => ns.map((n) => (n.id === id ? { ...n, data: { ...n.data, text } } : n)));
+      touch();
+    },
+    [setNodes, touch],
+  );
+  const startEditing = useCallback(
+    (id: string) => {
+      checkpoint();
+      setEditingId(id);
+    },
+    [checkpoint],
+  );
+  const stopEditing = useCallback(() => setEditingId(null), []);
+
+  const context = useMemo<CanvasContextValue>(
+    () => ({ sources, titles: loaded.titles, editable, editingId, startEditing, stopEditing, setText, checkpoint }),
+    [sources, loaded.titles, editable, editingId, startEditing, stopEditing, setText, checkpoint],
+  );
 
   const selectedNodes = nodes.filter((n) => n.selected);
   const selectedEdges = edges.filter((e) => e.selected);
+  const selectedIds = () => new Set(latest.current.nodes.filter((n) => n.selected).map((n) => n.id));
 
-  function centerPosition() {
-    const r = canvasRef.current?.getBoundingClientRect();
-    const p = flow.screenToFlowPosition({ x: (r?.left ?? 0) + (r?.width ?? 800) / 2, y: (r?.top ?? 0) + (r?.height ?? 600) / 2 });
-    // Cascade new items so they don't land exactly on top of each other.
-    const i = flow.getNodes().length % 6;
-    return { x: p.x - 120 + (i % 3) * 250 - 250, y: p.y - 60 + Math.floor(i / 3) * 140 - 70 };
+  function centerOfView() {
+    const r = stage.current?.getBoundingClientRect();
+    const at = flow.screenToFlowPosition({ x: (r?.left ?? 0) + (r?.width ?? 800) / 2, y: (r?.top ?? 0) + (r?.height ?? 600) / 2 });
+    const rects = latest.current.nodes.filter((n) => n.type !== "group").map((n) => flow.getInternalNode(n.id)).filter((n) => n !== undefined);
+    const taken = (p: { x: number; y: number }) =>
+      rects.some(({ internals: { positionAbsolute: o }, width = 0, height = 0 }) => Math.abs(o.x + width / 2 - p.x) < 30 && Math.abs(o.y + height / 2 - p.y) < 30);
+    // Step aside when something already sits there, so new cards don't stack up.
+    while (taken(at)) {
+      at.x += 32;
+      at.y += 32;
+    }
+    return at;
   }
 
-  function addNode(type: CanvasNodeType, extra: Partial<CanvasNodeData> = {}) {
-    const size = DEFAULT_SIZE[type];
+  function addNode(type: CanvasNodeType, data: Partial<CanvasNodeData> = {}, at = centerOfView(), size = DEFAULT_SIZE[type]): string {
+    checkpoint();
+    const id = crypto.randomUUID();
     const node: CNode = {
-      id: crypto.randomUUID(),
+      id,
       type,
-      position: centerPosition(),
+      position: { x: at.x - size.width / 2, y: at.y - size.height / 2 },
       width: size.width,
       height: size.height,
       ...(type === "group" ? { style: { zIndex: -1 } } : {}),
-      data: { text: "", color: type === "group" ? "gray" : "default", refType: null, refId: null, refPage: null, ...extra },
+      data: { text: "", color: type === "group" ? "gray" : "default", refType: null, refId: null, refPage: null, style: {}, ...data },
       selected: true,
     };
-    setNodes((ns) => (type === "group" ? [node, ...ns.map((n) => ({ ...n, selected: false }))] : [...ns.map((n) => ({ ...n, selected: false })), node]));
+    setNodes((ns) => settleIntoGroups(groupsFirst([...ns.map((n) => (n.selected ? { ...n, selected: false } : n)), node]), new Set([id])));
+    setEdges((es) => es.map((e) => (e.selected ? { ...e, selected: false } : e)));
+    touch();
+    return id;
   }
 
-  const onConnect = useCallback(
-    (c: Connection) => setEdges((es) => addEdge(edgeVisual({ ...c, id: crypto.randomUUID(), data: { direction: "forward", label: "" } } as CEdge), es)),
-    [setEdges],
+  const addText = (at?: { x: number; y: number }) => setEditingId(addNode("text", {}, at));
+
+  async function addImage(file: File | undefined, at?: { x: number; y: number }) {
+    if (!file) return;
+    setProblem(null);
+    try {
+      const bitmap = await createImageBitmap(file).catch(() => null);
+      const path = await uploadImage(db, file);
+      const found = await loadSources(db, { ...noRefs(), image: [path] });
+      setAdded((a) => mergeSources(a, found));
+      const scale = bitmap ? Math.min(1, 360 / Math.max(bitmap.width, bitmap.height)) : 1;
+      const size = bitmap ? { width: Math.max(60, Math.round(bitmap.width * scale)), height: Math.max(60, Math.round(bitmap.height * scale)) } : DEFAULT_SIZE.image;
+      addNode("image", { text: file.name.slice(0, 200), style: { image: path } }, at, size);
+    } catch (e) {
+      setProblem(e instanceof Error ? e.message : "The image could not be added.");
+    }
+  }
+
+  const connect = useCallback(
+    (c: Connection) => {
+      if (c.source === c.target) return;
+      checkpoint();
+      setEdges((es) => addEdge(edgeVisual({ ...c, id: crypto.randomUUID(), data: { direction: "forward", label: "" } }), es));
+      touch();
+    },
+    [checkpoint, setEdges, touch],
   );
 
-  function setColor(color: CanvasColor) {
-    setNodes((ns) => ns.map((n) => (n.selected ? { ...n, data: { ...n.data, color } } : n)));
+  function connectSelection() {
+    const [a, b] = selectedNodes;
+    const sides = sidesBetween(nodes, a.id, b.id);
+    connect({ source: a.id, target: b.id, sourceHandle: sides.source, targetHandle: sides.target });
+  }
+
+  function change(update: (nodes: CNode[]) => CNode[]) {
+    checkpoint();
+    setNodes(update);
+    touch();
+  }
+
+  function patchEdge(id: string, patch: { label?: string; direction?: EdgeDirection }) {
+    setEdges((es) => es.map((e) => (e.id === id ? edgeVisual({ ...e, data: { direction: "forward", label: "", ...e.data, ...patch } }) : e)));
+    touch();
   }
 
   function duplicateSelection() {
-    const ids = new Set(selectedNodes.map((n) => n.id));
+    const ids = selectedIds();
     if (!ids.size) return;
-    const d = duplicate(nodes as unknown as FlowNodeLike[], edges as never, ids, () => crypto.randomUUID());
-    setNodes((ns) => [...ns.map((n) => ({ ...n, selected: false })), ...(d.nodes as CNode[]).map((n) => ({ ...n, selected: !n.parentId || !ids.has(n.parentId) }))].sort((a, b) => Number(Boolean(a.parentId)) - Number(Boolean(b.parentId))));
-    setEdges((es) => [...es, ...(d.edges as CEdge[]).map(edgeVisual)]);
+    const copy = duplicate(latest.current.nodes, latest.current.edges, ids, () => crypto.randomUUID());
+    change((ns) => groupsFirst([...ns.map((n) => ({ ...n, selected: false })), ...(copy.nodes as CNode[]).map((n) => ({ ...n, selected: true }))]));
+    setEdges((es) => [...es, ...(copy.edges as CEdge[]).map((e) => edgeVisual({ ...e, selected: false }))]);
   }
 
   function deleteSelection() {
-    void flow.deleteElements({ nodes: selectedNodes, edges: selectedEdges });
+    const ids = selectedIds();
+    const gone = new Set(latest.current.edges.filter((e) => e.selected || ids.has(e.source) || ids.has(e.target)).map((e) => e.id));
+    if (!ids.size && !gone.size) return;
+    change((ns) => removeNodes(ns, ids));
+    setEdges((es) => es.filter((e) => !gone.has(e.id)));
   }
 
-  // Dropping a node inside a group makes it part of the group; dragging it out releases it.
-  const onNodeDragStop = useCallback(
-    (_: unknown, node: CNode) => {
-      if (node.type === "group") return;
-      const groups = flow.getIntersectingNodes(node).filter((n) => n.type === "group" && n.id !== node.id);
-      const target = groups[groups.length - 1];
-      const abs = flow.getInternalNode(node.id)?.internals.positionAbsolute ?? node.position;
-      if (target && node.parentId !== target.id) {
-        const gp = flow.getInternalNode(target.id)?.internals.positionAbsolute ?? target.position;
-        setNodes((ns) => {
-          const updated = ns.map((n) => (n.id === node.id ? { ...n, parentId: target.id, extent: "parent" as const, position: { x: abs.x - gp.x, y: abs.y - gp.y } } : n));
-          return updated.sort((a, b) => Number(Boolean(a.parentId)) - Number(Boolean(b.parentId)));
-        });
-      } else if (!target && node.parentId) {
-        setNodes((ns) => ns.map((n) => (n.id === node.id ? { ...n, parentId: undefined, extent: undefined, position: abs } : n)));
-      }
-    },
-    [flow, setNodes],
-  );
+  // Listens on the window because focus falls back to the page when a focused
+  // toolbar button goes away, and the shortcuts must still work then.
+  const onKeyDown = useEffectEvent((e: KeyboardEvent) => {
+    const t = e.target as HTMLElement;
+    if (t !== document.body && !stage.current?.contains(t)) return;
+    if (!editable || t.closest("input, textarea, select, [contenteditable]") || document.querySelector("dialog[open]")) return;
+    const key = e.key.toLowerCase();
+    const mod = e.ctrlKey || e.metaKey;
+    const run = (fn: () => void) => {
+      e.preventDefault();
+      fn();
+    };
+    if (key === "delete" || key === "backspace") run(deleteSelection);
+    else if (mod && key === "z") run(() => step(e.shiftKey ? "redo" : "undo"));
+    else if (mod && key === "y") run(() => step("redo"));
+    else if (mod && key === "d") run(duplicateSelection);
+    else if (mod && key === "a") run(() => setNodes((ns) => ns.map((n) => ({ ...n, selected: true }))));
+    else if (key === "enter" && selectedNodes.length === 1 && selectedNodes[0].type === "text" && !t.closest("button, a")) run(() => startEditing(selectedNodes[0].id));
+  });
+  useEffect(() => {
+    const listen = (e: KeyboardEvent) => onKeyDown(e);
+    window.addEventListener("keydown", listen);
+    return () => window.removeEventListener("keydown", listen);
+  }, []);
+
+  function titleOf(n: CNode | undefined): string {
+    const id = n?.data.refId ?? "";
+    switch (n?.data.refType) {
+      case "note":
+        return sources.note[id]?.title ?? n.data.text;
+      case "document":
+        return sources.document[id]?.title ?? n.data.text;
+      case "formula":
+        return sources.formula[id]?.title ?? n.data.text;
+      case "vocabulary":
+        return sources.vocabulary[id]?.term ?? n.data.text;
+      default:
+        return n?.data.text ?? "";
+    }
+  }
+
+  function openPromotion(e: CEdge) {
+    const p = promotable(e, nodes);
+    if (!p.ok) return;
+    const a = nodes.find((n) => n.id === e.source);
+    const b = nodes.find((n) => n.id === e.target);
+    const [from, to] = e.data?.direction === "backward" ? [b, a] : [a, b];
+    setPromotion({ source: p.source, target: p.target, sourceTitle: titleOf(from), targetTitle: titleOf(to), label: e.data?.label ?? "", involvesPage: a?.type === "page" || b?.type === "page" });
+  }
+
+  const edge = selectedEdges.length === 1 && !selectedNodes.length ? selectedEdges[0] : null;
 
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <Link href="/knowledge/boards" className="flex size-9 items-center justify-center rounded text-muted hover:bg-canvas" aria-label="All boards">
-          <ArrowLeft className="size-5" aria-hidden />
-        </Link>
-        <input
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          onBlur={async () => {
-            if (title.trim() && title !== board.title) {
-              try {
-                await renameBoard(db, board.id, title);
-                setBoard({ ...board, title: title.trim() });
-              } catch {
-                setTitle(board.title);
-              }
-            }
-          }}
-          aria-label="Board name"
-          className="min-w-0 flex-1 bg-transparent text-xl font-semibold text-navy outline-none"
-        />
-        <span className="text-xs text-muted" role="status" aria-live="polite">
-          {status === "saving" ? "Saving…" : status === "unsaved" ? "Unsaved changes" : status === "error" ? "Not saved, retrying on next change" : "All changes saved"}
-        </span>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-1 rounded-[var(--radius-card)] border border-line bg-surface p-1.5" role="toolbar" aria-label="Canvas tools">
-        <Tool label="Text" onClick={() => addNode("text")}><Type className="size-4" aria-hidden /></Tool>
-        <Tool label="Note" onClick={() => setPicker("note")}><NotebookPen className="size-4" aria-hidden /></Tool>
-        <Tool label="Document" onClick={() => setPicker("document")}><BookOpen className="size-4" aria-hidden /></Tool>
-        <Tool label="Page" onClick={() => setPicker("page")}><FileText className="size-4" aria-hidden /></Tool>
-        <Tool label="Formula" onClick={() => setPicker("formula")}><Sigma className="size-4" aria-hidden /></Tool>
-        <Tool label="Vocabulary" onClick={() => setPicker("vocabulary")}><Languages className="size-4" aria-hidden /></Tool>
-        <Tool label="Group" onClick={() => addNode("group", { text: "Group" })}><Frame className="size-4" aria-hidden /></Tool>
-        <span className="mx-1 h-5 w-px bg-line" aria-hidden />
-        <div className="flex items-center gap-1" role="group" aria-label="Colour">
-          {(Object.keys(COLORS) as CanvasColor[]).map((c) => (
-            <button
-              key={c}
-              type="button"
-              disabled={!selectedNodes.length}
-              onClick={() => setColor(c)}
-              className="size-6 rounded-full border disabled:opacity-30"
-              style={{ background: COLORS[c].bg, borderColor: COLORS[c].border }}
-              aria-label={`Colour: ${COLORS[c].label}`}
-              title={COLORS[c].label}
-            />
-          ))}
-        </div>
-        <span className="mx-1 h-5 w-px bg-line" aria-hidden />
-        <Tool label="Duplicate" onClick={duplicateSelection} disabled={!selectedNodes.length}><Copy className="size-4" aria-hidden /></Tool>
-        <Tool label="Edit arrow" onClick={() => setEdgeEdit(selectedEdges[0] ?? null)} disabled={selectedEdges.length !== 1}><StickyNote className="size-4" aria-hidden /></Tool>
-        <Tool label="Delete selection" onClick={deleteSelection} disabled={!selectedNodes.length && !selectedEdges.length}><Trash2 className="size-4" aria-hidden /></Tool>
-        <Tool label="Fit to screen" onClick={() => void flow.fitView({ padding: 0.2, duration: 300, maxZoom: 1.2 })}><Maximize2 className="size-4" aria-hidden /></Tool>
-      </div>
-
-      <div ref={canvasRef} className="h-[68vh] min-h-96 overflow-hidden rounded-[var(--radius-card)] border border-line bg-[#FAFBFC]">
+    <CanvasContext.Provider value={context}>
+      <div
+        ref={stage}
+        className={`canvas-stage absolute inset-0 ${editable ? "" : "canvas-viewing"}`}
+        onDoubleClick={(e) => {
+          if (editable && (e.target as HTMLElement).classList.contains("react-flow__pane")) addText(flow.screenToFlowPosition({ x: e.clientX, y: e.clientY }));
+        }}
+        onDragOver={(e) => {
+          if (editable && e.dataTransfer.types.includes("Files")) e.preventDefault();
+        }}
+        onDrop={(e) => {
+          if (!editable || !e.dataTransfer.files.length) return;
+          e.preventDefault();
+          void addImage(e.dataTransfer.files[0], flow.screenToFlowPosition({ x: e.clientX, y: e.clientY }));
+        }}
+      >
         <ReactFlow<CNode, CEdge>
-          nodes={nodes}
+          nodes={shownNodes}
           edges={edges}
           nodeTypes={nodeTypes}
-          onNodesChange={onNodesChange}
-          onEdgesChange={onEdgesChange}
-          onConnect={onConnect}
-          onNodeDragStop={onNodeDragStop}
-          onEdgeDoubleClick={(_, e) => setEdgeEdit(e)}
-          onMoveEnd={(_, v) => {
-            viewport.current = v;
-            save.call();
+          forceColorMode="light"
+          onNodesChange={handleNodesChange}
+          onEdgesChange={handleEdgesChange}
+          onConnect={connect}
+          onNodeDragStart={checkpoint}
+          onSelectionDragStart={checkpoint}
+          onNodeDragStop={(_, __, moved) => setNodes((ns) => settleIntoGroups(ns, new Set(moved.map((n) => n.id))))}
+          onSelectionDragStop={(_, moved) => setNodes((ns) => settleIntoGroups(ns, new Set(moved.map((n) => n.id))))}
+          onMoveEnd={(event, v) => {
+            // Only moves made by hand, and not a phone's narrow view of a desktop board.
+            if (!event || phone) return;
+            viewport.current = { value: v, dirty: true };
+            saveSoon();
           }}
           defaultViewport={loaded.board.viewport ?? { x: 40, y: 40, zoom: 1 }}
-          fitView={!loaded.board.viewport && initial.nodes.length > 0}
-          fitViewOptions={{ padding: 0.2, maxZoom: 1.2 }}
+          fitView={initial.nodes.length > 0 && (phone || !loaded.board.viewport)}
+          fitViewOptions={FIT}
           minZoom={0.1}
           maxZoom={3}
-          deleteKeyCode={["Backspace", "Delete"]}
+          nodesDraggable={editable}
+          nodesConnectable={editable}
+          elementsSelectable
+          panOnDrag={selecting ? [1, 2] : true}
+          selectionOnDrag={selecting}
+          selectionMode={SelectionMode.Partial}
           multiSelectionKeyCode={["Meta", "Control", "Shift"]}
-          proOptions={{ hideAttribution: true }}
-          connectionRadius={30}
+          deleteKeyCode={null}
+          zoomOnDoubleClick={false}
+          onlyRenderVisibleElements={nodes.length > 150}
+          connectionRadius={36}
           connectionMode={ConnectionMode.Loose}
+          proOptions={{ hideAttribution: true }}
         >
-          <Background gap={20} color="#E5E7EB" />
-          <Controls showInteractive={false} />
-          <MiniMap pannable zoomable className="!hidden sm:!block" nodeColor={(n) => COLORS[(n.data as CanvasNodeData).color]?.border ?? "#E5E7EB"} />
-          {nodes.length === 0 && (
-            <Panel position="top-center">
-              <p className="mt-16 rounded-[var(--radius-card)] border border-line bg-surface px-4 py-3 text-sm text-muted shadow-sm">
-                Add text, notes, pages or formulas from the toolbar. Drag from a blue dot to draw an arrow. Arrows here are visual only.
-              </p>
+          <Background gap={24} size={1.5} color="#D0D5DD" />
+          <Controls showInteractive={false} position="bottom-left" className={phone && editable ? "!mb-20" : ""} fitViewOptions={{ ...FIT, duration: 300 }} />
+          {nodes.length > 0 && <MiniMap pannable zoomable className="!hidden xl:!block" nodeColor={(n) => COLORS[(n.data as CanvasNodeData).color]?.border ?? "#D0D5DD"} />}
+
+          <Panel position="top-left" className="!m-2 flex max-w-[calc(100vw-1rem)] items-center gap-2">
+            <BoardSwitcher board={{ id: boardId, title }} onRenamed={setTitle} onOpen={(id) => router.push(id ? `/knowledge/boards/${id}` : "/knowledge/boards")} beforeCopy={saveAndWait} />
+            <SaveState status={status} />
+            {phone && (
+              <button
+                type="button"
+                onClick={() => setEditMode(!editable)}
+                className="flex h-11 items-center gap-1.5 rounded-[var(--radius-card)] border border-line bg-surface px-3 text-sm text-ink shadow-[var(--shadow-card)]"
+              >
+                {editable ? <Check className="size-4" aria-hidden /> : <Pencil className="size-4" aria-hidden />} {editable ? "Done" : "Edit"}
+              </button>
+            )}
+          </Panel>
+
+          {problem && (
+            <Panel position="top-center" className="!mt-32 w-[min(28rem,calc(100vw-1rem))]">
+              <ErrorBlock message={status === "error" ? `Not saved yet. ${problem}` : problem} onRetry={status === "error" ? enqueueSave : undefined} />
             </Panel>
           )}
+
+          {(selectedNodes.length > 0 || edge) && (
+            <Panel position="top-center" className="!mt-14 w-max max-w-[calc(100vw-1rem)]">
+              {edge ? (
+                <EdgeInspector
+                  key={edge.id}
+                  edge={edge}
+                  nodes={nodes}
+                  editable={editable}
+                  revision={promoted}
+                  onCheckpoint={checkpoint}
+                  onChange={(patch) => patchEdge(edge.id, patch)}
+                  onPromote={() => openPromotion(edge)}
+                  onDelete={deleteSelection}
+                />
+              ) : (
+                <NodeInspector
+                  nodes={selectedNodes}
+                  editable={editable}
+                  onEdit={startEditing}
+                  onColor={(color) => change((ns) => ns.map((n) => (n.selected ? { ...n, data: { ...n.data, color } } : n)))}
+                  onPage={(id, refPage) => change((ns) => ns.map((n) => (n.id === id ? { ...n, data: { ...n.data, refPage } } : n)))}
+                  onGroup={() => {
+                    const id = crypto.randomUUID();
+                    const ids = selectedIds();
+                    change((ns) => groupNodes(ns, ids, id).map((n) => ({ ...n, selected: n.id === id })));
+                  }}
+                  onConnect={connectSelection}
+                  onDuplicate={duplicateSelection}
+                  onDelete={deleteSelection}
+                />
+              )}
+            </Panel>
+          )}
+
+          {editable && (
+            <Panel position="bottom-center" className="!mb-3">
+              <div className="flex items-center gap-0.5 rounded-[var(--radius-card)] border border-line bg-surface p-1 shadow-[var(--shadow-pop)]" role="toolbar" aria-label="Canvas tools">
+                <IconButton label="Move around" pressed={!selecting} onClick={() => setSelecting(false)}><Hand className="size-4" aria-hidden /></IconButton>
+                <IconButton label="Select an area" pressed={selecting} onClick={() => setSelecting(true)}><BoxSelect className="size-4" aria-hidden /></IconButton>
+                <span className="mx-0.5 h-5 w-px bg-line" aria-hidden />
+                <IconButton label="Add text card" onClick={() => addText()}><Type className="size-4" aria-hidden /></IconButton>
+                <Menu
+                  label="Add from your knowledge"
+                  side="top"
+                  className="w-48"
+                  trigger={<><Plus className="size-4" aria-hidden /> Add</>}
+                  triggerClassName="flex h-8 items-center gap-1 rounded-[var(--radius-control)] bg-navy px-3 text-sm font-medium text-white hover:bg-navy-soft pointer-coarse:h-11"
+                >
+                  {(close) => (
+                    <>
+                      {ADD.map(({ kind, label, icon: Icon }) => (
+                        <MenuItem key={kind} icon={<Icon className="size-4 text-muted" aria-hidden />} onClick={() => { close(); setPicker(kind); }}>{label}</MenuItem>
+                      ))}
+                      <MenuItem icon={<ImagePlus className="size-4 text-muted" aria-hidden />} onClick={() => { close(); fileInput.current?.click(); }}>Image</MenuItem>
+                    </>
+                  )}
+                </Menu>
+                <IconButton label="Add group" onClick={() => void addNode("group", { text: "Group" })}><Frame className="size-4" aria-hidden /></IconButton>
+                <span className="mx-0.5 h-5 w-px bg-line" aria-hidden />
+                <IconButton label="Undo" disabled={!history.undo} onClick={() => step("undo")}><Undo2 className="size-4" aria-hidden /></IconButton>
+                <IconButton label="Redo" disabled={!history.redo} onClick={() => step("redo")}><Redo2 className="size-4" aria-hidden /></IconButton>
+              </div>
+            </Panel>
+          )}
+
+          {nodes.length === 0 && (
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
+              <p className="max-w-sm text-center text-sm text-muted">
+                {editable ? "Double-click anywhere to write, or use Add to place a note, textbook page or formula. Drag from the edge of a card to connect it." : "This board is empty. Choose Edit to add to it."}
+              </p>
+            </div>
+          )}
         </ReactFlow>
+
+        <input
+          ref={fileInput}
+          type="file"
+          accept={IMAGE_ACCEPT}
+          hidden
+          onChange={(e) => {
+            void addImage(e.target.files?.[0]);
+            e.target.value = "";
+          }}
+        />
       </div>
 
-      <PickerDialog
+      <SourcePicker
         kind={picker}
-        pickers={pickers}
         onClose={() => setPicker(null)}
-        onPick={(kind, refId, text, page) => {
+        onPick={async (kind, option, page) => {
           setPicker(null);
           const refType = kind === "page" ? "document" : kind;
-          addNode(kind, { refType: refType as CanvasNodeData["refType"], refId, text, refPage: page ?? null });
+          try {
+            const found = await loadSources(db, { ...noRefs(), [refType]: [option.id] });
+            setAdded((a) => mergeSources(a, found));
+          } catch {
+            void reload();
+          }
+          addNode(kind, { refType, refId: option.id, refPage: page, text: option.label });
         }}
       />
-
-      <Dialog open={Boolean(edgeEdit)} title="Arrow" onClose={() => setEdgeEdit(null)}>
-        {edgeEdit && (
-          <form
-            className="flex flex-col gap-3"
-            onSubmit={(e) => {
-              e.preventDefault();
-              const f = new FormData(e.currentTarget);
-              const next = { direction: f.get("direction") as EdgeDirection, label: String(f.get("label") ?? "").slice(0, 200) };
-              setEdges((es) => es.map((x) => (x.id === edgeEdit.id ? edgeVisual({ ...x, data: next }) : x)));
-              setEdgeEdit(null);
-            }}
-          >
-            <div>
-              <Label htmlFor="edge-label" hint="optional">Label</Label>
-              <TextInput id="edge-label" name="label" defaultValue={edgeEdit.data?.label ?? ""} autoFocus placeholder="e.g. leads to" />
-            </div>
-            <div>
-              <Label htmlFor="edge-dir">Direction</Label>
-              <Select id="edge-dir" name="direction" defaultValue={edgeEdit.data?.direction ?? "forward"}>
-                <option value="forward">Arrow at the end</option>
-                <option value="backward">Arrow at the start</option>
-                <option value="both">Both ends</option>
-                <option value="none">No arrows</option>
-              </Select>
-            </div>
-            <div className="flex justify-end gap-2">
-              <Button variant="secondary" onClick={() => setEdgeEdit(null)}>Cancel</Button>
-              <Button type="submit">Apply</Button>
-            </div>
-          </form>
-        )}
-      </Dialog>
-    </div>
+      <PromoteDialog promotion={promotion} onClose={() => setPromotion(null)} onSaved={() => setPromoted((n) => n + 1)} />
+    </CanvasContext.Provider>
   );
 }
 
-function Tool({ label, onClick, disabled, children }: { label: string; onClick: () => void; disabled?: boolean; children: React.ReactNode }) {
+function SaveState({ status }: { status: SaveStatus }) {
+  const text = { saved: "Saved", saving: "Saving…", unsaved: "Saving soon…", error: "Not saved" }[status];
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      title={label}
-      aria-label={label}
-      className="flex h-8 items-center gap-1.5 rounded px-2 text-xs text-ink hover:bg-canvas disabled:opacity-40"
-    >
-      {children}
-      <span className="hidden md:inline">{label}</span>
-    </button>
-  );
-}
-
-function PickerDialog({
-  kind,
-  pickers,
-  onClose,
-  onPick,
-}: {
-  kind: null | "note" | "document" | "page" | "formula" | "vocabulary";
-  pickers: Pickers;
-  onClose: () => void;
-  onPick: (kind: "note" | "document" | "page" | "formula" | "vocabulary", id: string, text: string, page?: number) => void;
-}) {
-  const [q, setQ] = useState("");
-  const [page, setPage] = useState("1");
-  const items =
-    kind === "note"
-      ? pickers.notes.map((n) => ({ id: n.id, label: n.title }))
-      : kind === "document" || kind === "page"
-        ? pickers.docs.map((d) => ({ id: d.id, label: d.title }))
-        : kind === "formula"
-          ? pickers.formulas.map((f) => ({ id: f.id, label: f.title }))
-          : kind === "vocabulary"
-            ? pickers.vocab.map((v) => ({ id: v.id, label: v.term }))
-            : [];
-  const shown = items.filter((i) => i.label.toLocaleLowerCase().includes(q.trim().toLocaleLowerCase())).slice(0, 100);
-  const titles = { note: "Add a note", document: "Add a document", page: "Add a document page", formula: "Add a formula", vocabulary: "Add vocabulary" };
-  const empty = { note: "/notes/new", document: "/library", page: "/library", formula: "/knowledge/formulas", vocabulary: "/knowledge/vocabulary" };
-  return (
-    <Dialog open={Boolean(kind)} title={kind ? titles[kind] : ""} onClose={onClose}>
-      {kind && (
-        <div className="flex flex-col gap-3">
-          {items.length === 0 ? (
-            <p className="text-sm text-muted">
-              Nothing to add yet. <Link className="text-blue hover:underline" href={empty[kind]}>Create one first</Link>.
-            </p>
-          ) : (
-            <>
-              <TextInput type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" aria-label="Search" autoFocus />
-              {kind === "page" && (
-                <div>
-                  <Label htmlFor="picker-page">Page</Label>
-                  <TextInput id="picker-page" inputMode="numeric" value={page} onChange={(e) => setPage(e.target.value.replace(/\D/g, ""))} />
-                </div>
-              )}
-              <ul className="flex max-h-72 flex-col gap-1 overflow-y-auto">
-                {shown.map((i) => (
-                  <li key={i.id}>
-                    <button
-                      type="button"
-                      className="w-full rounded px-2 py-1.5 text-left text-sm hover:bg-canvas"
-                      onClick={() => onPick(kind, i.id, i.label, kind === "page" ? Math.max(1, Number(page) || 1) : undefined)}
-                    >
-                      {i.label}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-        </div>
-      )}
-    </Dialog>
+    <span role="status" aria-live="polite" className={`rounded-full bg-surface/90 px-2 py-0.5 text-xs ${status === "error" ? "text-danger" : "text-muted"}`}>
+      {text}
+    </span>
   );
 }

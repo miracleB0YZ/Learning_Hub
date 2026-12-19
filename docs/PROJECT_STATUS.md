@@ -1,6 +1,6 @@
 # Project status
 
-Last updated: 2026-12-18 (overnight work order).
+Last updated: 2026-12-19 (Knowledge Workspace redesign).
 
 Status values: **COMPLETE** (built and verified as described), **PARTIAL**
 (works, with the gaps listed), **BLOCKED** (needs the owner's action or
@@ -23,8 +23,8 @@ production Supabase project, and no real documents were used.
 | Highlights and annotations | COMPLETE | Text highlights in 4 colours with comments; area highlights for diagrams and scanned pages; page notes; bookmarks; "linked note" and "flashcard" from a highlight. Highlights can't span two pages (the reader says so). |
 | My Notes | COMPLETE | Markdown, KaTeX maths, Thai/Japanese/Chinese text, `[[wiki links]]` with autocomplete, backlinks, broken links shown and clickable to create, links survive renames, tags, stars, source document and page, stale-edit protection. |
 | Review Center (FSRS-6) | COMPLETE | Decks, cards (basic, formula, vocabulary), FSRS-6 with 21 weights and 90% retention, next-interval preview on every grade, keyboard grading, conflict-safe submit, append-only history, stats. |
-| Knowledge graph | COMPLETE | Derived only from real links; filters, find, local view (1–2 steps), typed relationships (add/remove). Layout is computed in the browser; tested with tens of items, not thousands. |
-| Canvas boards | COMPLETE | Text, note, document, page, formula, vocabulary and group nodes; resize; colours; labelled arrows with direction; duplicate; delete; fit; autosave; reload restores everything. Arrows are visual only. |
+| Knowledge Workspace: Graph | COMPLETE | Built only from stored links and relationships: notes, textbooks, cited PDF pages, formulas, vocabulary, flashcards that have a source, optional subjects. Global view and local view (1 to 3 steps), search, filters by area, subject and type, unconnected items on or off, highlighting, typed relationships (add/remove), "on canvas boards" list. Checked with 1,500 synthetic notes. |
+| Knowledge Workspace: Canvas | COMPLETE (code) / BLOCKED (images in production) | Text, note, textbook, PDF page, formula, vocabulary, image and group cards; move, resize, multi-select, undo/redo, labelled connections with direction, colours, duplicate; boards can be created, renamed, duplicated and deleted. Saves only what changed and retries after a failure. Connections are visual only unless "Add to graph" is used. Images need migration 4. |
 | Formulas and vocabulary | COMPLETE | LaTeX preview, readings, meanings, examples, language, source page. |
 | Global search | COMPLETE | Titles and text of notes, cards, formulas, vocabulary, bookmarks, boards, documents metadata. Text inside PDFs is searched from the reader, not globally. |
 | Dashboard and Learning Progress | COMPLETE | Continue reading, due reviews, recent items, connections, 30-day activity (with table view), per-subject counts. Only stored data is shown. |
@@ -33,6 +33,10 @@ production Supabase project, and no real documents were used.
 | AI tutor, OCR, offline reading, 3D bookshelf | NOT STARTED | Out of scope by instruction. |
 
 ## Blockers that need the owner
+
+0. **Apply migration 4 to production** (`20261219090000_canvas_images.sql`) to use
+   images on boards. It widens two checks on `canvas_nodes` and adds a private
+   `canvas-images` bucket; no rows change. Everything else works without it.
 
 1. **Apply migrations 2 and 3 to production** (`20261218170000_single_owner_guard.sql`,
    `20261218180000_learning_workspace.sql`). Both only add objects. Not applied
@@ -56,6 +60,14 @@ production Supabase project, and no real documents were used.
 - Two real devices reading the same book, to see the "newer position" prompt.
 
 ## Known limitations
+
+- The 2026-12-19 redesign was checked against an in-memory stand-in for
+  Supabase (PGlite with the real migrations and RLS), because Docker was not
+  available. The updated integration tests have not been run.
+- Deleting an image card leaves its file in storage.
+- The graph has no "concept" or "chapter" items because neither is stored.
+- Relationships belong to whole textbooks, so adding a PDF page's connection to
+  the graph links the textbook.
 
 - A highlight can't cross a page boundary.
 - Search inside a PDF needs a text layer; scanned pages are skipped (no OCR).

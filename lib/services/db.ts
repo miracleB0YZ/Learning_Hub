@@ -22,6 +22,18 @@ export function must<T = any>(res: { data: unknown; error: PostgrestError | null
   return res.data as T;
 }
 
+const PAGE = 1000;
+
+/** Reads every row of a query. The API returns at most 1000 rows per request. */
+export async function fetchAll<T>(page: (from: number, to: number) => PromiseLike<{ data: unknown; error: PostgrestError | null }>): Promise<T[]> {
+  const out: T[] = [];
+  for (;;) {
+    const rows = must(await page(out.length, out.length + PAGE - 1)) as T[];
+    out.push(...rows);
+    if (rows.length < PAGE) return out;
+  }
+}
+
 /** Escapes % and _ for ilike patterns. */
 export function likePattern(q: string): string {
   return `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;

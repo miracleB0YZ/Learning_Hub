@@ -260,17 +260,26 @@ describe("library", () => {
       const text = { ...group, id: crypto.randomUUID(), node_type: "text" as const, text: "Idea", x: 20, y: 30, width: 160, height: 60, color: "yellow" as const, parent_id: group.id };
       const page = { ...group, id: crypto.randomUUID(), node_type: "page" as const, ref_type: "document" as const, ref_id: doc.id, ref_page: 2, text: "", x: 300, y: 30, width: 200, height: 80, color: null, parent_id: group.id };
       const edge = { id: crypto.randomUUID(), board_id: b.id, source_node_id: text.id, target_node_id: page.id, label: "see", direction: "forward" as const };
-      await boards.saveBoard(db, b.id, { nodes: [group, text, page], edges: [edge], viewport: { x: 10, y: 20, zoom: 0.8 } });
+      await boards.saveBoardChanges(db, b.id, { nodes: [group, text, page], edges: [edge], deletedNodeIds: [], deletedEdgeIds: [] }, { x: 10, y: 20, zoom: 0.8 });
       let loaded = await boards.loadBoard(db, b.id);
       assert.equal(loaded?.nodes.length, 3);
       assert.equal(loaded?.edges[0].label, "see");
       assert.deepEqual(loaded?.board.viewport, { x: 10, y: 20, zoom: 0.8 });
       // Move a node and delete the other one; its edge goes with it.
-      await boards.saveBoard(db, b.id, { nodes: [group, { ...text, x: 99 }], edges: [] });
+      await boards.saveBoardChanges(db, b.id, { nodes: [{ ...text, x: 99 }], edges: [], deletedNodeIds: [page.id], deletedEdgeIds: [] });
       loaded = await boards.loadBoard(db, b.id);
       assert.deepEqual(loaded?.nodes.map((n) => n.id).sort(), [group.id, text.id].sort());
       assert.equal(loaded?.nodes.find((n) => n.id === text.id)?.x, 99);
       assert.equal(loaded?.edges.length, 0);
+      // A second device that only adds a card leaves everything else in place.
+      const other = { ...text, id: crypto.randomUUID(), text: "From the tablet", parent_id: null };
+      await boards.saveBoardChanges(db, b.id, { nodes: [other], edges: [], deletedNodeIds: [], deletedEdgeIds: [] });
+      assert.equal((await boards.loadBoard(db, b.id))?.nodes.length, 3);
+      // A duplicate has its own rows but points at the same records.
+      const copy = await boards.duplicateBoard(db, b.id);
+      const copied = await boards.loadBoard(db, copy.id);
+      assert.equal(copied?.nodes.length, 3);
+      assert.ok(copied?.nodes.every((n) => ![group.id, text.id, other.id].includes(n.id)));
       // Visual edges are not semantic relationships.
       assert.equal((await knowledge.relationshipsFor(db, "document", doc.id)).filter((r) => r.relation_type === "references").length, 0);
     });
