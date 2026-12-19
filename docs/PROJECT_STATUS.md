@@ -25,7 +25,7 @@ production Supabase project, and no real documents were used.
 | My Notes | COMPLETE | Markdown, KaTeX maths, Thai/Japanese/Chinese text, `[[wiki links]]` with autocomplete, backlinks, broken links shown and clickable to create, links survive renames, tags, stars, source document and page, stale-edit protection. |
 | Review Center (FSRS-6) | COMPLETE | Decks, cards (basic, formula, vocabulary), FSRS-6 with 21 weights and 90% retention, next-interval preview on every grade, keyboard grading, conflict-safe submit, append-only history, stats. |
 | Review management | COMPLETE | Daily dashboard, daily limits, 7/14/30-day forecast with one chart per subject, Study Ahead (practice or early review), Custom Study, backlog with Catch-Up Mode, resumable sessions, statistics, settings with time zone. |
-| Anki deck import | COMPLETE (code) / BLOCKED (migration not applied) | `.apkg` decks become ordinary FSRS-6 cards, with nested decks, tags, pictures, sound and video. Preview before saving; re-import skips, updates or copies; an interrupted import can be continued or undone. Image Occlusion and whole-collection backups are refused with a reason. |
+| Anki deck import | COMPLETE | `.apkg` decks become ordinary FSRS-6 cards, with nested decks, tags, pictures, sound and video. Preview before saving; re-import skips, updates or copies; an interrupted import can be continued or undone. Image Occlusion and whole-collection backups are refused with a reason. |
 | Knowledge Workspace: Graph | COMPLETE | Built only from stored links and relationships: notes, textbooks, cited PDF pages, formulas, vocabulary, flashcards that have a source, optional subjects. Global view and local view (1 to 3 steps), search, filters by area, subject and type, unconnected items on or off, highlighting, typed relationships (add/remove), "on canvas boards" list. Checked with 1,500 synthetic notes. |
 | Knowledge Workspace: Canvas | COMPLETE | Text, note, textbook, PDF page, formula, vocabulary, image and group cards; move, resize, multi-select, undo/redo, labelled connections with direction, colours, duplicate; boards can be created, renamed, duplicated and deleted. Saves only what changed and retries after a failure. Connections are visual only unless "Add to graph" is used. |
 | Formulas and vocabulary | COMPLETE | LaTeX preview, readings, meanings, examples, language, source page. |
@@ -37,10 +37,8 @@ production Supabase project, and no real documents were used.
 
 ## Blockers that need the owner
 
-1. ~~Apply the migrations to production~~: done. All six are recorded in
+1. ~~Apply the migrations to production~~: done. All are recorded in
    production (checked 2026-12-19).
-   **`20261219200000_anki_import.sql` is new and not applied.** Apply it before
-   deploying the version with the Anki import: deck pages read the new tags column.
 2. **Turn off public sign-ups** in Supabase → Authentication → Sign In /
    Providers ("Allow new users to sign up"). The production smoke test
    (`npm run test:supabase`) fails until this is done.
