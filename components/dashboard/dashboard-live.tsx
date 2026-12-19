@@ -13,7 +13,7 @@ import { listDocuments } from "@/lib/services/documents";
 import { listRelationships } from "@/lib/services/knowledge";
 import { listNotes } from "@/lib/services/notes";
 import { recentReading } from "@/lib/services/reading";
-import { dueCount } from "@/lib/services/review";
+import { dueCounts } from "@/lib/services/review";
 import { overview } from "@/lib/services/stats";
 import { useSubjects } from "@/lib/subjects/subjects-store";
 
@@ -23,7 +23,7 @@ export function useDashboardData() {
     if (!db) return null;
     const [reading, due, docs, notes, boards, relationships, stats] = await Promise.all([
       recentReading(db, 4),
-      dueCount(db),
+      dueCounts(db),
       listDocuments(db, { sort: "created" }),
       listNotes(db, { limit: 5 }),
       listBoards(db),
@@ -42,15 +42,15 @@ export function DashboardTop({ data }: { data: ReturnType<typeof useDashboardDat
       <Section title="Continue Reading" description="Where you left off, on any device" className="lg:col-span-2" action={{ href: "/library", label: "Open library" }}>
         {data.status === "error" ? <ErrorBlock message={data.error} onRetry={data.reload} /> : !data.data ? <LoadingBlock rows={2} /> : <ContinueReading d={data.data} />}
       </Section>
-      <Section title="Due Reviews" description="Flashcards scheduled now" action={{ href: "/review", label: "Review Center" }}>
+      <Section title="Due Reviews" description="Flashcards due by the end of today" action={{ href: "/review", label: "Review Center" }}>
         {!data.data ? (
           <LoadingBlock rows={1} />
-        ) : data.data.due === 0 ? (
-          <EmptyState icon={Repeat2} title="No cards due" description={data.data.stats.cards ? "You're caught up. Cards come back when they are due." : "Create flashcards from your notes or books and they will be scheduled here."} compact />
+        ) : data.data.due.due === 0 ? (
+          <EmptyState icon={Repeat2} title="No cards due" description={data.data.due.fresh ? `${data.data.due.fresh} new card${data.data.due.fresh > 1 ? "s" : ""} waiting in the Review Center.` : data.data.stats.cards ? "You're caught up. Cards come back when they are due." : "Create flashcards from your notes or books and they will be scheduled here."} compact />
         ) : (
           <div className="flex flex-col items-start gap-3">
-            <p className="text-3xl font-semibold tabular-nums text-blue">{data.data.due}</p>
-            <p className="text-sm text-muted">card{data.data.due > 1 ? "s" : ""} ready to review</p>
+            <p className="text-3xl font-semibold tabular-nums text-blue">{data.data.due.due}</p>
+            <p className="text-sm text-muted">card{data.data.due.due > 1 ? "s" : ""} due today{data.data.due.fresh ? `, ${data.data.due.fresh} new waiting` : ""}</p>
             <LinkButton href="/review" size="sm"><Play className="size-3.5" aria-hidden /> Start review</LinkButton>
           </div>
         )}

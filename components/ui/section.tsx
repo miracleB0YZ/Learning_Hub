@@ -13,7 +13,7 @@ interface SectionProps {
 export function Section({ title, description, action, children, className = "" }: SectionProps) {
   return (
     <section
-      className={`rounded-[var(--radius-card)] border border-line bg-surface p-5 shadow-[var(--shadow-card)] ${className}`}
+      className={`min-w-0 rounded-[var(--radius-card)] border border-line bg-surface p-5 shadow-[var(--shadow-card)] ${className}`}
     >
       <header className="mb-4 flex items-start justify-between gap-4">
         <div>

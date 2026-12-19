@@ -54,6 +54,20 @@
   change of parameters is traceable. Reviews are written by one RPC that
   checks the expected repetition count (a second device can't double-grade).
   `review_logs` is append-only (no update/delete policies).
+- Every answer has an id made in the browser. Sending it again after a lost
+  reply returns the stored result instead of logging a second review.
+- **Workload figures are computed on read** (`lib/review/`), never stored. The
+  forecast only reads due dates and can't change a card.
+- **A day is midnight to midnight in the configured time zone** (default
+  Asia/Bangkok). Overdue means due before today; new cards are never "due".
+- **Limits hide cards, they never reschedule them.** A card already answered
+  today is never held back. Overdue, Catch-Up and custom sessions ignore the
+  review limit, and say so.
+- **Practice writes nothing to a card or its history. Early review** is a normal
+  ts-fsrs review with today's date; the library accounts for the short interval.
+- **Retention** counts the first answer of the day on cards in the Review state
+  that were due. Early reviews are left out because they are easier.
+- A card answered Again returns in the same session once its step has passed.
 
 ## Knowledge
 - **The knowledge graph is derived, never stored**: notes, documents,

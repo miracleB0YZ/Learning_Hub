@@ -1,5 +1,9 @@
+import { type Today, todayIn } from "../review/day.ts";
 import { ALGORITHM_VERSION, type Grade, newStoredCard, PARAMETER_SET_ID, reviewCard, type StoredCard } from "../review/scheduler.ts";
-import { type Db, likePattern, must } from "./db.ts";
+import type { StudyConfig, StudyMode } from "../review/select.ts";
+import { parseSettings, type ReviewSettings } from "../review/settings.ts";
+import type { ReviewCard, ReviewEvent } from "../review/workload.ts";
+import { currentUserId, type Db, fetchAll, likePattern, must } from "./db.ts";
 
 export interface Deck {
   id: string;
@@ -142,30 +146,45 @@ export interface QueueItem {
   state: ReviewState;
 }
 
-export async function dueQueue(db: Db, opts: { deckId?: string; now?: Date; limit?: number } = {}): Promise<QueueItem[]> {
-  const now = opts.now ?? new Date();
-  let query = db
-    .from("review_states")
-    .select(`*, flashcards!inner(${CARD_COLS})`)
-    .lte("due", now.toISOString())
-    .order("due")
-    .limit(opts.limit ?? 200);
-  if (opts.deckId) query = query.eq("flashcards.deck_id", opts.deckId);
-  const rows = must(await query) as (ReviewState & { flashcards: Flashcard })[];
-  return rows.map(({ flashcards, ...state }) => ({ card: flashcards, state }));
+/** Full content and schedule of the given cards, in the given order. Deleted cards are left out. */
+export async function loadItems(db: Db, ids: readonly string[]): Promise<QueueItem[]> {
+  const chunks = Array.from({ length: Math.ceil(ids.length / 100) }, (_, i) => ids.slice(i * 100, i * 100 + 100));
+  const rows = (
+    await Promise.all(chunks.map(async (c) => must(await db.from("flashcards").select(`${CARD_COLS}, review_states(*)`).in("id", c)) as (Flashcard & { review_states: ReviewState | null })[]))
+  ).flat();
+  const byId = new Map<string, QueueItem>();
+  for (const { review_states, ...card } of rows) byId.set(card.id, { card, state: review_states ?? (await unscheduled(card)) });
+  return ids.flatMap((id) => byId.get(id) ?? []);
 }
 
-export async function dueCount(db: Db, now = new Date()): Promise<number> {
-  const { count, error } = await db.from("review_states").select("card_id", { count: "exact", head: true }).lte("due", now.toISOString());
-  if (error) throw error;
-  return count ?? 0;
+/** A card whose first schedule was never saved starts as a new one; its first answer stores it. */
+async function unscheduled(card: Flashcard): Promise<ReviewState> {
+  const c = await newStoredCard(new Date(card.created_at), card.id);
+  return { card_id: card.id, card: c, due: c.dueAt, stability: 0, difficulty: 0, reps: 0, lapses: 0, fsrs_state: 0, last_review: null, algorithm_version: ALGORITHM_VERSION, parameter_set_id: PARAMETER_SET_ID };
+}
+
+export interface SubmitResult {
+  /** False when the card was answered elsewhere in the meantime; nothing was saved. */
+  recorded: boolean;
+  /** The card with its new schedule, when recorded. */
+  item: QueueItem | null;
 }
 
 /**
- * Schedules the card with FSRS-6 and records the review atomically. Returns
- * false if the card was reviewed on another device in the meantime.
+ * Schedules the card with FSRS-6 and records the review atomically. Early
+ * reviews use the same path: ts-fsrs works from the real time since the last
+ * review. Pass the same reviewId when retrying, so a review that was saved
+ * but whose reply got lost isn't recorded twice.
  */
-export async function submitReview(db: Db, item: QueueItem, grade: Grade, now = new Date()): Promise<boolean> {
+export async function submitReview(
+  db: Db,
+  item: QueueItem,
+  grade: Grade,
+  opts: { now?: Date; reviewId?: string; durationMs?: number | null } = {},
+): Promise<SubmitResult> {
+  let now = opts.now ?? new Date();
+  // A device whose clock runs slightly behind must not review "before" the last review.
+  if (item.state.last_review && new Date(item.state.last_review) > now) now = new Date(item.state.last_review);
   const r = await reviewCard(item.state.card, grade, now);
   const res = await db.rpc("record_review", {
     p_card_id: item.card.id,
@@ -185,29 +204,172 @@ export async function submitReview(db: Db, item: QueueItem, grade: Grade, now = 
     p_elapsed_ms: r.elapsedMs,
     p_algorithm_version: r.algorithmVersion,
     p_parameter_set_id: r.parameterSetId,
+    p_review_id: opts.reviewId ?? crypto.randomUUID(),
+    p_duration_ms: opts.durationMs == null ? null : Math.min(Math.max(0, Math.round(opts.durationMs)), 3_600_000),
   });
-  return must(res) as boolean;
-}
-
-export interface ReviewStats {
-  total: number;
-  last30Days: number;
-  againRate: number | null;
-  today: number;
-}
-
-export async function reviewStats(db: Db, now = new Date()): Promise<ReviewStats> {
-  const since = new Date(now.getTime() - 30 * 86_400_000).toISOString();
-  const { count: total } = await db.from("review_logs").select("id", { count: "exact", head: true });
-  const rows = must(await db.from("review_logs").select("rating, reviewed_at").gte("reviewed_at", since).limit(10000)) as { rating: number; reviewed_at: string }[];
-  const startOfDay = new Date(now);
-  startOfDay.setHours(0, 0, 0, 0);
-  return {
-    total: total ?? 0,
-    last30Days: rows.length,
-    againRate: rows.length ? rows.filter((r) => r.rating === 1).length / rows.length : null,
-    today: rows.filter((r) => new Date(r.reviewed_at) >= startOfDay).length,
+  if (!(must(res) as boolean)) return { recorded: false, item: null };
+  const state: ReviewState = {
+    ...item.state,
+    card: r.next,
+    due: r.due,
+    stability: r.next.stability,
+    difficulty: r.next.difficulty,
+    reps: r.next.reps,
+    lapses: r.next.lapses,
+    fsrs_state: r.next.state,
+    last_review: r.reviewedAt,
   };
+  return { recorded: true, item: { card: item.card, state } };
+}
+
+// --- Workload data ----------------------------------------------------------
+
+type CardRow = { id: string; deck_id: string; subject_id: string | null; created_at: string; review_states: Pick<ReviewState, "due" | "stability" | "difficulty" | "reps" | "lapses" | "fsrs_state" | "last_review"> | null };
+
+/** Every card's schedule, without its text. */
+export async function listReviewCards(db: Db, decks: readonly Pick<Deck, "id" | "subject_id">[]): Promise<ReviewCard[]> {
+  const rows = await fetchAll<CardRow>((from, to) =>
+    db.from("flashcards").select("id, deck_id, subject_id, created_at, review_states(due, stability, difficulty, reps, lapses, fsrs_state, last_review)").order("id").range(from, to),
+  );
+  const deckSubject = new Map(decks.map((d) => [d.id, d.subject_id]));
+  return rows.map(({ review_states: s, ...c }) => ({
+    id: c.id,
+    deckId: c.deck_id,
+    subjectId: c.subject_id ?? deckSubject.get(c.deck_id) ?? null,
+    createdAt: c.created_at,
+    state: s?.fsrs_state ?? 0,
+    due: s?.due ?? null,
+    stability: s?.stability ?? 0,
+    difficulty: s?.difficulty ?? 0,
+    reps: s?.reps ?? 0,
+    lapses: s?.lapses ?? 0,
+    lastReview: s?.last_review ?? null,
+  }));
+}
+
+const EVENT_COLS =
+  "id, card_id, rating, reviewed_at, duration_ms, prev_state:previous_state->state, prev_due:previous_state->>dueAt, prev_days:previous_state->scheduledDays";
+
+/** Review history since a date, or only the Again answers. */
+export async function listEvents(db: Db, q: { since?: Date; failsOnly?: boolean }): Promise<ReviewEvent[]> {
+  const rows = await fetchAll<{ id: string; card_id: string | null; rating: number; reviewed_at: string; duration_ms: number | null; prev_state: number; prev_due: string | null; prev_days: number }>((from, to) => {
+    let query = db.from("review_logs").select(EVENT_COLS);
+    if (q.since) query = query.gte("reviewed_at", q.since.toISOString());
+    if (q.failsOnly) query = query.eq("rating", 1);
+    return query.order("reviewed_at").order("id").range(from, to);
+  });
+  return rows.map((r) => ({ id: r.id, cardId: r.card_id, rating: r.rating, at: r.reviewed_at, prevState: r.prev_state, prevDue: r.prev_due, prevScheduledDays: r.prev_days, durationMs: r.duration_ms }));
+}
+
+/** Front text of a few cards, for lists. */
+export async function cardFronts(db: Db, ids: readonly string[]): Promise<Map<string, string>> {
+  if (!ids.length) return new Map();
+  const rows = must(await db.from("flashcards").select("id, front").in("id", ids.slice(0, 100))) as { id: string; front: string }[];
+  return new Map(rows.map((r) => [r.id, r.front]));
+}
+
+/** Counts for the dashboards: cards due by the end of today, and new cards waiting. */
+export async function dueCounts(db: Db, now = new Date()): Promise<{ due: number; fresh: number }> {
+  const t = todayIn((await getReviewSettings(db)).timezone, now);
+  const [due, all, started] = await Promise.all([
+    db.from("review_states").select("card_id", { count: "exact", head: true }).neq("fsrs_state", 0).lt("due", t.end.toISOString()),
+    db.from("flashcards").select("id", { count: "exact", head: true }),
+    db.from("review_states").select("card_id", { count: "exact", head: true }).neq("fsrs_state", 0),
+  ]);
+  for (const r of [due, all, started]) if (r.error) throw r.error;
+  return { due: due.count ?? 0, fresh: (all.count ?? 0) - (started.count ?? 0) };
+}
+
+/** Cards whose due date has passed. */
+export async function overdueCount(db: Db, today: Today): Promise<number> {
+  const { count, error } = await db.from("review_states").select("card_id", { count: "exact", head: true }).neq("fsrs_state", 0).lt("due", today.start.toISOString());
+  if (error) throw error;
+  return count ?? 0;
+}
+
+/** Every answer ever recorded, deleted cards included. */
+export async function reviewTotal(db: Db): Promise<number> {
+  const { count, error } = await db.from("review_logs").select("id", { count: "exact", head: true });
+  if (error) throw error;
+  return count ?? 0;
+}
+
+/** Share of answers rated Again in the last 30 days, or null without answers. */
+export async function againRate(db: Db, now = new Date()): Promise<number | null> {
+  const since = new Date(now.getTime() - 30 * 86_400_000).toISOString();
+  const logs = () => db.from("review_logs").select("id", { count: "exact", head: true }).gte("reviewed_at", since);
+  const [all, again] = await Promise.all([logs(), logs().eq("rating", 1)]);
+  for (const r of [all, again]) if (r.error) throw r.error;
+  return all.count ? (again.count ?? 0) / all.count : null;
+}
+
+// --- Settings ---------------------------------------------------------------
+
+async function readProfile(db: Db) {
+  const id = await currentUserId(db);
+  const row = must(await db.from("profiles").select("settings, timezone").eq("id", id).single()) as { settings: Record<string, unknown> | null; timezone: string };
+  return { id, ...row };
+}
+
+export async function getReviewSettings(db: Db): Promise<ReviewSettings> {
+  const p = await readProfile(db);
+  return parseSettings(p.settings, p.timezone);
+}
+
+/** Changes only the given preferences; everything else in the profile is kept. */
+export async function saveReviewSettings(db: Db, change: Partial<ReviewSettings>): Promise<ReviewSettings> {
+  const p = await readProfile(db);
+  const stored = (p.settings?.review ?? {}) as Record<string, unknown>;
+  const settings = { ...p.settings, review: { ...stored, ...change } };
+  must(
+    await db
+      .from("profiles")
+      .update({ settings, ...(change.timezone ? { timezone: change.timezone } : {}) })
+      .eq("id", p.id)
+      .select("id")
+      .single(),
+  );
+  return parseSettings(settings, change.timezone ?? p.timezone);
+}
+
+// --- Study sessions ---------------------------------------------------------
+
+export interface StudySession {
+  id: string;
+  mode: StudyMode;
+  title: string;
+  config: StudyConfig;
+  card_ids: string[];
+  done_ids: string[];
+  active_ms: number;
+  status: "open" | "finished" | "ended";
+  study_day: string;
+  started_at: string;
+}
+
+const SESSION_COLS = "id, mode, title, config, card_ids, done_ids, active_ms, status, study_day, started_at";
+
+/** Saves the chosen cards as a session and closes earlier unfinished ones. */
+export async function startSession(db: Db, s: { mode: StudyMode; title: string; config: StudyConfig; cardIds: string[]; day: string }): Promise<StudySession> {
+  if (!s.cardIds.length) throw new Error("There are no cards to study.");
+  must(await db.from("study_sessions").update({ status: "ended" }).eq("status", "open").select("id"));
+  return must(
+    await db.from("study_sessions").insert({ mode: s.mode, title: s.title.slice(0, 200), config: s.config, card_ids: s.cardIds, study_day: s.day }).select(SESSION_COLS).single(),
+  ) as StudySession;
+}
+
+export async function getSession(db: Db, id: string): Promise<StudySession | null> {
+  return must(await db.from("study_sessions").select(SESSION_COLS).eq("id", id).maybeSingle()) as StudySession | null;
+}
+
+/** The session left unfinished today, on any device. */
+export async function openSession(db: Db, day: string): Promise<StudySession | null> {
+  const rows = must(await db.from("study_sessions").select(SESSION_COLS).eq("status", "open").eq("study_day", day).order("started_at", { ascending: false }).limit(1)) as StudySession[];
+  return rows[0] ?? null;
+}
+
+export async function saveSession(db: Db, id: string, change: Partial<Pick<StudySession, "done_ids" | "active_ms" | "status">>): Promise<void> {
+  must(await db.from("study_sessions").update(change).eq("id", id).select("id"));
 }
 
 export async function cardHistory(db: Db, cardId: string) {

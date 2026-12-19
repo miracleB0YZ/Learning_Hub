@@ -10,14 +10,14 @@ import { PageHeader } from "@/components/ui/page-header";
 import { Section } from "@/components/ui/section";
 import { useAsync } from "@/lib/hooks/use-async";
 import { useDb } from "@/lib/hooks/use-db";
-import { reviewStats } from "@/lib/services/review";
+import { againRate } from "@/lib/services/review";
 import { activity, type ActivityDay, overview, subjectCounts } from "@/lib/services/stats";
 
 export function ProgressView() {
   const db = useDb();
   const data = useAsync(async () => {
     if (!db) return null;
-    const [o, a, r, s] = await Promise.all([overview(db), activity(db, 30), reviewStats(db), subjectCounts(db)]);
+    const [o, a, r, s] = await Promise.all([overview(db), activity(db, 30), againRate(db), subjectCounts(db)]);
     return { o, a, r, s };
   }, [db]);
   const subjectName = useSubjectName();
@@ -46,8 +46,8 @@ export function ProgressView() {
             <Tile label="Knowledge connections" value={o.connections} />
             <Tile label="Flashcards" value={o.cards} />
             <Tile label="Reviews completed" value={o.reviews} />
-            <Tile label="Due now" value={o.dueNow} />
-            <Tile label="Forgot rate, 30 days" value={r.againRate === null ? "–" : `${Math.round(r.againRate * 100)}%`} />
+            <Tile label="Due by the end of today" value={o.dueNow} />
+            <Tile label="Forgot rate, 30 days" value={r === null ? "–" : `${Math.round(r * 100)}%`} />
           </dl>
 
           <Section title="Last 30 days" description="Each bar is one day. Hover a bar for the exact count.">

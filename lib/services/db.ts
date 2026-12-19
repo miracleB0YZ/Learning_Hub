@@ -7,10 +7,12 @@ export function friendlyError(error: PostgrestError | { message: string; code?: 
   const code = "code" in error ? error.code : undefined;
   if (code === "23505") return new Error("Something with this name already exists.");
   if (code === "42501") return new Error("You are signed out or don't have access. Sign in again.");
+  // Messages written by our own database functions.
+  if (code === "22023") return new Error(error.message);
   if (code === "23503") return new Error("A linked item no longer exists. Refresh and try again.");
   if (code === "23514") return new Error("Some values are out of range or too long.");
-  if (code === "PGRST205" || code === "42P01")
-    return new Error("The database is missing tables. Apply the migrations in supabase/migrations.");
+  if (code === "PGRST205" || code === "42P01" || code === "PGRST202" || code === "PGRST204" || code === "42703")
+    return new Error("The database is missing recent changes. Apply the migrations in supabase/migrations.");
   if (/Failed to fetch|NetworkError|fetch failed/i.test(error.message))
     return new Error("Can't reach the server. Check your connection; your changes have not been saved yet.");
   return new Error(error.message);

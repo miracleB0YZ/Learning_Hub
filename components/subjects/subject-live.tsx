@@ -24,15 +24,15 @@ export function LiveWorkspace({ subjectId, area, languageCode }: { subjectId: st
       listNotes(db, { subjectId, limit: 200 }),
       listFormulas(db, { subjectId }),
       listVocabulary(db, { subjectId }),
-      db.from("flashcards").select("id, front, deck_id, review_states(due)").eq("subject_id", subjectId).limit(500),
+      db.from("flashcards").select("id, front, deck_id, review_states(due, fsrs_state)").eq("subject_id", subjectId).limit(500),
     ]);
-    return { documents, notes, formulas, vocabulary, cards: must(cards) as { id: string; front: string; deck_id: string; review_states: { due: string } | null }[] };
+    return { documents, notes, formulas, vocabulary, cards: must(cards) as { id: string; front: string; deck_id: string; review_states: { due: string; fsrs_state: number } | null }[] };
   }, [db, subjectId]);
 
   if (data.status === "error") return <ErrorBlock message={data.error} onRetry={data.reload} />;
   if (!data.data) return <LoadingBlock rows={4} />;
   const { documents, notes, formulas, vocabulary, cards } = data.data;
-  const due = cards.filter((c) => c.review_states && new Date(c.review_states.due) <= new Date()).length;
+  const due = cards.filter((c) => c.review_states && c.review_states.fsrs_state !== 0 && new Date(c.review_states.due) <= new Date()).length;
   const tagged = (t: string) => notes.filter((n) => n.tags.some((x) => x.toLowerCase() === t));
   const docList = (
     <List

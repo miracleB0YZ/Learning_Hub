@@ -57,7 +57,8 @@ things work the way they do.
 - **My Notes**: Markdown with KaTeX maths, [[wiki links]] with autocomplete,
   backlinks, broken-link detection, rename-safe links, tags, stars, source page.
 - **Review Center**: FSRS-6 (21 weights, 90% retention), decks, cards,
-  intervals on the grade buttons, append-only review history.
+  intervals on the grade buttons, append-only review history, daily limits,
+  forecast, study ahead, custom study, backlog, statistics.
 - **Knowledge Workspace**: derived knowledge graph, typed relationships,
   canvas boards (visual unless a connection is added to the graph), formulas,
   vocabulary.
@@ -100,6 +101,10 @@ in the local Studio or by running the integration tests once
 - `npm test`: unit tests (FSRS-6 scheduling, wiki links, text anchors, PDF
   checks, reader position and search, graph, canvas) plus the database
   security tests below. No network.
+- `npm run test:services`: the review services against a stand-in for Supabase
+  (PGlite with the real migrations). No Docker. To browse the app against it, run
+  `node tests/support/local-supabase.mjs 54499` and build with
+  `NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:54499`.
 - `npm run test:integration`: needs `npm run supabase:start`; refuses to run
   against anything that isn't localhost.
 

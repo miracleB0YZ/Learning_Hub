@@ -224,6 +224,44 @@ describe("single-owner guard", () => {
   });
 });
 
+describe("review management migration", () => {
+  const CARD = "40000000-0000-4000-8000-000000000001";
+  const start = "insert into study_sessions (mode, title, card_ids, study_day) values ($1, 'Due', $2, '2026-12-19') returning id";
+
+  before(() =>
+    as(
+      OWNER,
+      async () => {
+        await db.query("insert into decks (id, name) values ('50000000-0000-4000-8000-000000000001', 'Circuits')");
+        await db.query("insert into flashcards (id, deck_id, front, back) values ($1, '50000000-0000-4000-8000-000000000001', 'Q', 'A')", [CARD]);
+        await db.query(start, ["review", [CARD]]);
+      },
+      { keep: true },
+    ),
+  );
+
+  test("study sessions are private to the owner", async () => {
+    assert.equal((await as(OWNER, () => rows("select id from study_sessions"))).length, 1);
+    assert.equal((await as(INTRUDER, () => rows("select id from study_sessions"))).length, 0);
+    assert.equal((await as(INTRUDER, () => rows("update study_sessions set status = 'ended' returning id"))).length, 0);
+    await expectDenied("anon", "select * from study_sessions", []);
+    await expectDenied(INTRUDER, "insert into study_sessions (user_id, mode, title, card_ids, study_day) values ($1, 'review', 'x', $2, '2026-12-19')", [OWNER, [CARD]]);
+  });
+
+  test("a session needs cards and a known mode", async () => {
+    await expectDenied(OWNER, start, ["review", []], /check constraint/);
+    await expectDenied(OWNER, start, ["cram", [CARD]], /check constraint/);
+  });
+
+  test("only the owner can record a review, through one function", async () => {
+    const [f] = await rows("select count(*)::int n from pg_proc where proname = 'record_review'");
+    assert.equal(f.n, 1);
+    const call = `select record_review('${CARD}', 3::smallint, now(), 0, '{}', '{}', now(), 1, 1, 1, 0, 1::smallint, 1, 0, 0, 'fsrs-6', 'x')`;
+    await expectDenied("anon", call, [], /permission denied/);
+    await expectDenied(INTRUDER, call, [], /no longer exists/);
+  });
+});
+
 describe("canvas images migration", () => {
   const BOARD = "30000000-0000-4000-8000-000000000001";
   const insert = (type, extra = {}) => {

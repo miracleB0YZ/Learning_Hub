@@ -1,5 +1,15 @@
 # Development progress
 
+## 2026-12-19: Review management
+
+| Task | Status | Verified by |
+|---|---|---|
+| Limits, forecast, selection, statistics | COMPLETE | `npm run test:unit`. |
+| Migration (answer time, study sessions, safer `record_review`) | COMPLETE locally / NOT APPLIED to production | `npm run test:db`, `npm run test:services`. |
+| Study sessions | COMPLETE | Browser: practice changes nothing, early review is logged, fast clicks store one review, a lost reply can be retried, an answer from another device wins, resume. |
+| Review pages | COMPLETE | Browser at 1280×800, 820×1180 and 390×844 (emulated). Not tested on real devices. |
+| Integration tests | NOT RUN | Updated for the new API, but they need Docker. |
+
 ## 2026-12-19: Knowledge Workspace redesign
 
 | Task | Status | Verified by |
