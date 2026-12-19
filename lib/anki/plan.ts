@@ -1,5 +1,6 @@
 /** Works out what an import will do, before anything is saved. */
 import type { AnkiCard, Analysis } from "./analyse.ts";
+import { LIMITS } from "./limits.ts";
 
 export interface ImportOptions {
   subjectId: string | null;
@@ -14,6 +15,37 @@ export interface ImportOptions {
   /** update: also replace cards that were edited here. */
   overwriteEdited: boolean;
   schedule: "none" | "reference";
+  /** Fields only a script would show, added at the end of the answer. Missing in imports from before this choice. */
+  fields?: string[];
+}
+
+export const sameFields = (a: readonly string[] = [], b: readonly string[] = []) => a.length === b.length && a.every((f) => b.includes(f));
+
+/** The cards with the chosen script-only fields at the end of the answer, in the order of the note's fields. */
+export function withFields(cards: readonly AnkiCard[], fields: readonly string[] = []): AnkiCard[] {
+  if (!fields.length) return [...cards];
+  const chosen = new Set(fields);
+  return cards.map((c) => {
+    const lines = Object.entries(c.extra ?? {}).filter(([name]) => chosen.has(name)).map(([, text]) => text);
+    if (!lines.length) return c;
+    const back = [c.back, ...lines].filter(Boolean).join("\n\n");
+    return back.length > LIMITS.sideChars ? c : { ...c, back };
+  });
+}
+
+/** The choice of fields the cards already here were imported with: the one that leaves most of them unchanged. */
+export async function fieldsUsedBefore(a: Analysis, existing: readonly ExistingCard[], earlier: readonly (readonly string[] | undefined)[]): Promise<string[]> {
+  if (!existing.length || !a.scriptFields.length) return [];
+  const known = new Set(a.scriptFields.map((f) => f.name));
+  let best: string[] = [], most = -1;
+  const tried: string[][] = [];
+  for (const choice of [...earlier.map((f) => (f ?? []).filter((n) => known.has(n))), []]) {
+    if (tried.length >= 6 || tried.some((t) => sameFields(t, choice))) continue;
+    tried.push(choice);
+    const same = (await matchCards(withFields(a.cards, choice), existing)).filter((m) => m.kind === "same").length;
+    if (same > most) [best, most] = [choice, same];
+  }
+  return best;
 }
 
 /** A card imported earlier, as returned by find_card_sources(). */

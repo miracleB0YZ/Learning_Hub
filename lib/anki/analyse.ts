@@ -44,6 +44,8 @@ export interface AnkiCard {
   /** What was changed or lost while converting this card. */
   issues: (Issue | "media")[];
   schedule: AnkiSchedule | null;
+  /** Fields only a script would show, ready to be added to the answer by choice. */
+  extra?: Record<string, string>;
 }
 
 export interface AnkiMedia {
@@ -83,6 +85,8 @@ export interface Analysis {
   decks: { name: string; cards: number }[];
   noteTypes: { name: string; notes: number; cards: number; handling: "kept" | "converted" | "unsupported"; detail: string }[];
   tags: { name: string; notes: number }[];
+  /** Fields that only a script would show, and how many cards have them. */
+  scriptFields: { name: string; cards: number; example: string }[];
   skipped: Skipped[];
   warnings: Warning[];
   media: AnkiMedia[];
@@ -275,6 +279,20 @@ export async function analysePackage(blob: Blob, fileName: string, SQL: SqlJsSta
   const order = (c: CardRow) => (c.type === 0 ? c.due : (c.data.pos ?? Number.MAX_SAFE_INTEGER));
   const rows = [...col.cards].sort((a, b) => order(a) - order(b) || a.note - b.note || a.ord - b.ord);
 
+  const scriptOnly = new Map([...col.types].map(([id, t]) => [id, scriptOnlyFields([...t.templates.values()].flatMap((x) => [x.question, x.answer]), t.fields)]));
+  /** Text only: a label in words, never media. */
+  const extraOf = (type: NoteType, note: NoteRow): Record<string, string> | undefined => {
+    const out: [string, string][] = [];
+    for (const name of scriptOnly.get(note.type) ?? []) {
+      const value = note.values[type.fields.indexOf(name)] ?? "";
+      if (isEmptyField(value) || /\[sound:|<(?:img|audio|video|source|object|embed)\b/i.test(value)) continue;
+      const quiet: Context = { issues: new Set(), media: () => null };
+      if (!htmlToMarkdown(value, quiet)) continue;
+      out.push([name, htmlToMarkdown(`<b>${name.replace(/&/g, "&amp;").replace(/</g, "&lt;")}:</b> ${value}`, quiet)]);
+    }
+    return out.length ? Object.fromEntries(out) : undefined;
+  };
+
   type Draft = AnkiCard & { problems: Set<Issue> };
   const drafts: Draft[] = [];
   const seen = new Set<string>();
@@ -360,7 +378,7 @@ export async function analysePackage(blob: Blob, fileName: string, SQL: SqlJsSta
       continue;
     }
     const tags = cleanTags(note.tags);
-    drafts.push({ guid, noteId: note.id, ord: row.ord, template: type.cloze ? `${tpl.name} ${row.ord + 1}` : tpl.name, noteType: type.name, deck, tags, front, back, media: [], issues: [], schedule: scheduleOf(row, col), problems: ctx.issues });
+    drafts.push({ guid, noteId: note.id, ord: row.ord, template: type.cloze ? `${tpl.name} ${row.ord + 1}` : tpl.name, noteType: type.name, deck, tags, front, back, media: [], issues: [], schedule: scheduleOf(row, col), extra: extraOf(type, note), problems: ctx.issues });
   }
 
   // Read, check and name each used media file by its contents.
@@ -444,12 +462,12 @@ export async function analysePackage(blob: Blob, fileName: string, SQL: SqlJsSta
   if (script) {
     const lost = new Set<string>();
     for (const [id, t] of col.types) {
-      const only = scriptOnlyFields([...t.templates.values()].flatMap((x) => [x.question, x.answer]), t.fields);
+      const only = scriptOnly.get(id)!;
       if (!only.length) continue;
       const at = only.map((f) => [f, t.fields.indexOf(f)] as const);
       for (const n of col.notes.values()) if (n.type === id) for (const [f, i] of at) if (!isEmptyField(n.values[i] ?? "")) lost.add(f);
     }
-    if (lost.size) script.detail += ` Only a script shows these fields, so they are left out: ${[...lost].slice(0, 20).join(", ")}${lost.size > 20 ? " and more" : ""}.`;
+    if (lost.size) script.detail += ` Only a script shows these fields, so they are left out unless you add them under Options: ${[...lost].slice(0, 20).join(", ")}${lost.size > 20 ? " and more" : ""}.`;
   }
 
   const notesByType = count([...col.notes.values()].map((n) => n.type));
@@ -462,6 +480,15 @@ export async function analysePackage(blob: Blob, fileName: string, SQL: SqlJsSta
     if (builtIn) return { ...base, handling: builtIn[0], detail: builtIn[1] };
     return { ...base, handling: "converted", detail: t.cloze ? "Custom cloze type, converted from its template" : `Custom type, converted from ${t.templates.size === 1 ? "its template" : `its ${t.templates.size} templates`}` };
   });
+
+  const scriptFields = new Map<string, { name: string; cards: number; example: string }>();
+  for (const c of cards) {
+    for (const [name, text] of Object.entries(c.extra ?? {})) {
+      const f = scriptFields.get(name);
+      if (f) f.cards++;
+      else scriptFields.set(name, { name, cards: 1, example: excerpt(text).slice(name.length + 1).trim().slice(0, 40).toWellFormed() });
+    }
+  }
 
   const noteIds = new Set(cards.map((c) => c.noteId));
   return {
@@ -476,6 +503,7 @@ export async function analysePackage(blob: Blob, fileName: string, SQL: SqlJsSta
       decks: [...deckCards].map(([name, n]) => ({ name, cards: n })).sort((a, b) => a.name.localeCompare(b.name)),
       noteTypes: noteTypes.sort((a, b) => b.cards - a.cards),
       tags: [...count([...col.notes.values()].filter((n) => noteIds.has(n.id)).flatMap((n) => cleanTags(n.tags)))].map(([name, notes]) => ({ name, notes })).sort((a, b) => b.notes - a.notes || a.name.localeCompare(b.name)),
+      scriptFields: [...scriptFields.values()],
       skipped: skipped.list().map(({ key, count: n, examples }) => ({ reason: key, count: n, examples })),
       warnings: [...extra, ...warnings].sort((a, b) => b.count - a.count),
       media: [...files.values()].filter((f) => shown.has(f.file)),

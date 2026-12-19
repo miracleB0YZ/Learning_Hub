@@ -5,7 +5,7 @@
  * already there. An interrupted import continues from where it stopped.
  */
 import type { AnkiCard, AnkiMedia, Analysis } from "../anki/analyse.ts";
-import { type ExistingCard, type ImportOptions, type Plan, targetNames, withParents } from "../anki/plan.ts";
+import { type ExistingCard, type ImportOptions, type Plan, sameFields, targetNames, withParents } from "../anki/plan.ts";
 import { currentUserId, type Db, must } from "./db.ts";
 import { listDecks, newCardState } from "./review.ts";
 
@@ -52,6 +52,12 @@ export async function findExisting(db: Db, cards: readonly AnkiCard[]): Promise<
   const out: ExistingCard[] = [];
   for (const part of chunks(guids, 500)) out.push(...(await retry(async () => must<ExistingCard[]>(await db.rpc("find_card_sources", { p_guids: part })))));
   return out;
+}
+
+/** Which script-only fields recent imports added, newest first. */
+export async function earlierFields(db: Db): Promise<string[][]> {
+  const rows = must<{ options: ImportOptions }[]>(await db.from("card_imports").select("options").eq("status", "complete").order("created_at", { ascending: false }).limit(50));
+  return rows.map((r) => r.options.fields ?? []);
 }
 
 /** Imports that were started and not finished, with the number of cards saved so far. */
@@ -101,7 +107,7 @@ export async function runImport(db: Db, { analysis, options, plan, readMedia, on
   const run = await retry(() => openImport(db, analysis, options, total));
   // A continued import keeps the choices it was started with.
   const o = run.options;
-  if (o.duplicates !== options.duplicates || o.decks !== options.decks) throw new Error("This file has an unfinished import with other choices. Continue or undo that one first.");
+  if (o.duplicates !== options.duplicates || o.decks !== options.decks || !sameFields(o.fields, options.fields)) throw new Error("This file has an unfinished import with other choices. Continue or undo that one first.");
 
   const written = [...plan.create, ...plan.update.map((u) => u.card)];
   const media = await uploadMedia(db, run.id, analysis, written, readMedia, (d, t) => onProgress("media", d, t));

@@ -14,7 +14,7 @@ import { type AnkiCard, analysePackage } from "../../lib/anki/analyse.ts";
 import { htmlToMarkdown, type Issue } from "../../lib/anki/html.ts";
 import { AnkiError, LIMITS } from "../../lib/anki/limits.ts";
 import { detectMedia, parseMediaRef } from "../../lib/anki/media.ts";
-import { contentHash, deckName, type ExistingCard, makePlan, matchCards, targetNames, withParents } from "../../lib/anki/plan.ts";
+import { contentHash, deckName, type ExistingCard, makePlan, matchCards, targetNames, withFields, withParents } from "../../lib/anki/plan.ts";
 import { cardText } from "../../lib/review/card-text.ts";
 import { deckTree, flatten } from "../../lib/review/deck-tree.ts";
 import { wikiLinksToMarkdown } from "../../lib/notes/wiki-links.ts";
@@ -141,7 +141,21 @@ describe("templates", () => {
     assert.equal(a.cards[0].back, "cat");
     assert.deepEqual(a.cards[0].tags, ["n5", "animals"]);
     assert.deepEqual([...a.cards[0].issues].sort(), ["script", "tags"]);
-    assert.match(a.warnings.find((w) => w.code === "script")!.detail, /left out: Kind\.$/);
+    assert.match(a.warnings.find((w) => w.code === "script")!.detail, /left out unless you add them under Options: Kind\.$/);
+  });
+
+  test("fields only a script shows can be added to the answer, as text", async () => {
+    const S = { fields: ["W", "<b>Kind", "Note", "Clip"], templates: [{ q: "{{W}}<script>x('{{<b>Kind}}{{Note}}{{Clip}}')</script>", a: "{{W}} back" }] };
+    const a = await analyse(apkg([
+      { guid: "1", fields: ["a", "noun *x*", "<script>alert(1)</script><i onclick=x()>n</i>", "[sound:a.mp3]"], model: "S" },
+      { guid: "2", fields: ["b", "", "", ""], model: "S" },
+    ], { models: { S } }));
+    assert.deepEqual(a.scriptFields.map((f) => [f.name, f.cards]), [["<b>Kind", 1], ["Note", 1]]);
+    assert.deepEqual(withFields(a.cards, []), a.cards);
+    const [one, two] = withFields(a.cards, ["Note", "<b>Kind", "gone"]);
+    assert.equal(visible(render(one.back)), squash("a back <b>Kind: noun *x* Note: n"));
+    assert.doesNotMatch(one.back, /alert|onclick/);
+    assert.equal(two.back, a.cards[1].back);
   });
 
   test("a question made only of its tags keeps them", async () => {

@@ -10,10 +10,10 @@ import { Section } from "@/components/ui/section";
 import type { AnkiMedia, Analysis } from "@/lib/anki/analyse";
 import { openPackage, type OpenPackage } from "@/lib/anki/client";
 import { LIMITS } from "@/lib/anki/limits";
-import { commonRoot, type ImportOptions, makePlan, type Match, matchCards } from "@/lib/anki/plan";
+import { commonRoot, type ExistingCard, fieldsUsedBefore, type ImportOptions, makePlan, type Match, matchCards, sameFields, withFields } from "@/lib/anki/plan";
 import { useDb } from "@/lib/hooks/use-db";
 import { formatBytes } from "@/lib/library/pdf-validate";
-import { type CardImport, findExisting, type ImportResult, type ImportStep, runImport, undoImport, unfinishedImports } from "@/lib/services/anki-import";
+import { type CardImport, earlierFields, findExisting, type ImportResult, type ImportStep, runImport, undoImport, unfinishedImports } from "@/lib/services/anki-import";
 import type { Db } from "@/lib/services/db";
 import { type Deck, listDecks } from "@/lib/services/review";
 import { AnalysisView, ConfigureView, Count, plural, PreviewCards, SummaryTable } from "./anki-import-steps";
@@ -24,6 +24,10 @@ const STEPS = ["Select file", "Check contents", "Options", "Confirm", "Import"] 
 
 interface Ready {
   pkg: OpenPackage;
+  /** The package's contents, with the chosen fields on the cards. */
+  analysis: Analysis;
+  fields: string[];
+  existing: ExistingCard[];
   decks: Deck[];
   matches: Match[];
   /** An import of this same file that was interrupted. */
@@ -56,13 +60,22 @@ const IMPORT_STAGES: [ImportStep, string][] = [
 const message = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
 
 export function defaultOptions(a: Analysis): ImportOptions {
-  return { subjectId: null, decks: "tree", name: commonRoot(a.decks) ?? "", deckId: null, tags: true, duplicates: "skip", overwriteEdited: false, schedule: "none" };
+  return { subjectId: null, decks: "tree", name: commonRoot(a.decks) ?? "", deckId: null, tags: true, duplicates: "skip", overwriteEdited: false, schedule: "none", fields: [] };
 }
 
-async function compare(db: Db, pkg: OpenPackage): Promise<Ready> {
-  const { cards, key } = pkg.analysis;
-  const [existing, decks, open] = await Promise.all([findExisting(db, cards), listDecks(db), unfinishedImports(db)]);
-  return { pkg, decks, matches: await matchCards(cards, existing), open: open.find((i) => i.package_key === key) ?? null };
+/** Puts the chosen fields on the cards and compares them with those already here. */
+async function choose(pkg: OpenPackage, existing: ExistingCard[], fields: string[]) {
+  const analysis = { ...pkg.analysis, cards: withFields(pkg.analysis.cards, fields) };
+  return { analysis, fields, existing, matches: await matchCards(analysis.cards, existing) };
+}
+
+/** Without `fields`, an unfinished import's choice counts, then the one used for these cards before. */
+async function compare(db: Db, pkg: OpenPackage, fields?: string[]): Promise<Ready> {
+  const a = pkg.analysis;
+  const [existing, decks, unfinished] = await Promise.all([findExisting(db, a.cards), listDecks(db), unfinishedImports(db)]);
+  const open = unfinished.find((i) => i.package_key === a.key) ?? null;
+  fields ??= open ? (open.options.fields ?? []) : existing.length && a.scriptFields.length ? await fieldsUsedBefore(a, existing, await earlierFields(db)) : [];
+  return { pkg, decks, open, ...(await choose(pkg, existing, fields)) };
 }
 
 export function AnkiImport() {
@@ -111,7 +124,7 @@ export function AnkiImport() {
 
   if (!db) return <CloudRequired feature="Anki import" />;
 
-  async function choose(file: File) {
+  async function read(file: File) {
     reset();
     if (!/\.(?:apkg|colpkg)$/i.test(file.name)) return setError(`“${file.name}” isn't an Anki deck package. Choose a file whose name ends in .apkg.`);
     if (file.size > LIMITS.packageBytes) return setError(`This file is ${formatBytes(file.size)}. The limit is ${formatBytes(LIMITS.packageBytes)}. In Anki, export one subdeck at a time.`);
@@ -126,13 +139,22 @@ export function AnkiImport() {
       const r = await compare(db!, pkg);
       if (control.signal.aborted) return;
       setReady(r);
-      setOptions(r.open ? { ...defaultOptions(pkg.analysis), ...r.open.options } : defaultOptions(pkg.analysis));
+      setOptions({ ...defaultOptions(pkg.analysis), ...r.open?.options, fields: r.fields });
       setPhase({ at: "analysis" });
     } catch (e) {
       if (control.signal.aborted) return;
       reset();
       setError(message(e, "This file could not be opened."));
     }
+  }
+
+  async function change(next: ImportOptions) {
+    setOptions(next);
+    if (!ready || sameFields(next.fields, options?.fields)) return;
+    const { pkg, existing } = ready;
+    const fields = next.fields ?? [];
+    const now = await choose(pkg, existing, fields);
+    setReady((r) => (r?.pkg === pkg && r.existing === existing ? { ...r, ...now } : r));
   }
 
   async function start() {
@@ -142,10 +164,10 @@ export function AnkiImport() {
     setPhase({ at: "importing", step: "media", done: 0, total: 0 });
     try {
       // Compared again right before saving: cards may have been added on another device.
-      const now = await compare(db!, ready.pkg);
+      const now = await compare(db!, ready.pkg, options.fields ?? []);
       setReady(now);
       const result = await runImport(db!, {
-        analysis: ready.pkg.analysis,
+        analysis: now.analysis,
         options,
         plan: makePlan(now.matches, options),
         readMedia: ready.pkg.readMedia,
@@ -173,7 +195,9 @@ export function AnkiImport() {
     }
   }
 
-  const a = ready?.pkg.analysis;
+  const a = ready?.analysis;
+  // The comparison catches up shortly after the fields change.
+  const settled = sameFields(ready?.fields, options?.fields);
   return (
     <div>
       <Link href="/review" className="mb-3 inline-flex items-center gap-1 text-sm text-muted hover:text-ink">
@@ -184,7 +208,7 @@ export function AnkiImport() {
       <div ref={heading} tabIndex={-1} className="flex flex-col gap-6 outline-none">
         <InlineError message={error} />
 
-        {phase.at === "file" && <FilePicker onFile={(f) => void choose(f)} />}
+        {phase.at === "file" && <FilePicker onFile={(f) => void read(f)} />}
 
         {phase.at === "reading" && (
           <Section title={phase.name} description={formatBytes(phase.size)}>
@@ -218,8 +242,8 @@ export function AnkiImport() {
                 decks={ready.decks}
                 matches={ready.matches}
                 value={options}
-                onChange={setOptions}
-                footer={(invalid) => <Nav back={{ label: "Back", onClick: () => setPhase({ at: "analysis" }) }} next={{ label: "Next: confirm", disabled: invalid, onClick: () => setPhase({ at: "confirm" }) }} />}
+                onChange={(o) => void change(o)}
+                footer={(invalid) => <Nav back={{ label: "Back", onClick: () => setPhase({ at: "analysis" }) }} next={{ label: "Next: confirm", disabled: invalid || !settled, onClick: () => setPhase({ at: "confirm" }) }} />}
               />
             )}
             {phase.at === "confirm" && <Confirm ready={ready} options={options} onBack={() => setPhase({ at: ready.open ? "analysis" : "options" })} onStart={() => void start()} />}
@@ -362,7 +386,7 @@ function Nav({ back, next }: { back: { label: string; onClick: () => void }; nex
 }
 
 function Confirm({ ready, options, onBack, onStart }: { ready: Ready; options: ImportOptions; onBack: () => void; onStart: () => void }) {
-  const a = ready.pkg.analysis;
+  const a = ready.analysis;
   const plan = useMemo(() => makePlan(ready.matches, options), [ready, options]);
   const total = plan.create.length + plan.update.length;
   return (

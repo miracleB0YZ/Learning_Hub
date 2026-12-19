@@ -7,16 +7,16 @@ import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { type Analysed, analysePackage } from "../../lib/anki/analyse.ts";
-import { commonRoot, type ImportOptions, makePlan, matchCards } from "../../lib/anki/plan.ts";
+import { commonRoot, fieldsUsedBefore, type ImportOptions, makePlan, matchCards, withFields } from "../../lib/anki/plan.ts";
 import { todayIn } from "../../lib/review/day.ts";
 import { recallEstimator } from "../../lib/review/scheduler.ts";
 import { DEFAULT_CONFIG, selectCards, type StudyConfig } from "../../lib/review/select.ts";
 import { forecast, planDay } from "../../lib/review/workload.ts";
-import { cardSource, cleanUpMedia, findExisting, mediaUrls, runImport, undoImport, unfinishedImports } from "../../lib/services/anki-import.ts";
+import { cardSource, cleanUpMedia, earlierFields, findExisting, mediaUrls, runImport, undoImport, unfinishedImports } from "../../lib/services/anki-import.ts";
 import * as review from "../../lib/services/review.ts";
 import { globalSearch } from "../../lib/services/search.ts";
 import { apkg, fixture, type Note, png, SQL } from "../support/make-apkg.ts";
-import { startLocalSupabase } from "../support/local-supabase.mjs";
+import { OWNER, startLocalSupabase } from "../support/local-supabase.mjs";
 
 let server: Awaited<ReturnType<typeof startLocalSupabase>>;
 let db: SupabaseClient;
@@ -192,6 +192,32 @@ describe("importing again", () => {
     const old = JSON.parse(before), now = JSON.parse(await schedules());
     assert.deepEqual(now[0].filter((s: { card_id: string }) => old[0].some((o: { card_id: string }) => o.card_id === s.card_id)), old[0]);
     assert.deepEqual(now[1], old[1]);
+  });
+
+  test("script-only fields: remembered for a re-import, and can be added later without touching the schedule", async () => {
+    const S = { fields: ["W", "Kind", "Id"], templates: [{ q: "{{W}}<script>x('{{Kind}}{{Id}}')</script>", a: "{{W}} back" }] };
+    const p = await open(apkg([{ guid: "1", fields: ["a", "noun", "7"], model: "S" }, { guid: "2", fields: ["b", "verb", "8"], model: "S" }], { models: { S } }));
+    const using = (fields: string[]): Analysed => ({ ...p, analysis: { ...p.analysis, cards: withFields(p.analysis.cards, fields) } });
+    const guess = async () => fieldsUsedBefore(p.analysis, await findExisting(db, p.analysis.cards), await earlierFields(db));
+    assert.deepEqual(await guess(), []);
+
+    await run(p);
+    assert.deepEqual(await guess(), []);
+    const before = await schedules();
+    const r = await run(using(["Kind"]), { duplicates: "update", fields: ["Kind"] });
+    assert.deepEqual([r.summary.added, r.summary.updated], [0, 2]);
+    assert.equal(await schedules(), before);
+    assert.ok((await review.listCards(db)).every((c) => /\*\*Kind:\*\* (?:noun|verb)$/.test(c.back)));
+
+    assert.deepEqual(await guess(), ["Kind"]);
+    const again = await run(using(await guess()), { duplicates: "update", fields: await guess() });
+    assert.deepEqual([again.summary.added, again.summary.updated], [0, 0]);
+  });
+
+  test("an unfinished import can't be continued with other fields", async () => {
+    const p = await open(apkg([{ guid: "1", fields: ["a", "b"] }]));
+    await server.sql("insert into card_imports (user_id, package_key, file_name, options, total_cards) values ($1, $2, 'deck.apkg', $3, 1)", [OWNER, p.analysis.key, JSON.stringify({ subjectId: null, decks: "tree", name: "", deckId: null, tags: true, duplicates: "skip", overwriteEdited: false, schedule: "none", fields: ["Kind"] })]);
+    await assert.rejects(run(p), /unfinished import with other choices/);
   });
 
   test("my own edits are overwritten only when I say so", async () => {

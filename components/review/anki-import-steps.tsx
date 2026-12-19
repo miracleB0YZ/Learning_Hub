@@ -219,15 +219,36 @@ export function ConfigureView({ analysis: a, decks, matches, value: o, onChange,
         )}
       </Section>
 
+      {a.scriptFields.length > 0 && (
+        <Section title="Fields only a script shows" description="In Anki, a script writes these on the card. Scripts never run here, but you can add the fields to the end of the answer.">
+          <ul className="flex max-h-72 flex-col gap-2 overflow-y-auto">
+            {a.scriptFields.map((f) => (
+              <li key={f.name}>
+                <label className="flex cursor-pointer items-start gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={o.fields?.includes(f.name) ?? false}
+                    onChange={(e) => set({ fields: e.target.checked ? [...(o.fields ?? []), f.name] : (o.fields ?? []).filter((n) => n !== f.name) })}
+                    className="mt-0.5 size-4 shrink-0 accent-blue"
+                  />
+                  <span className="min-w-0 break-words"><span className="font-medium">{f.name}</span> <span className="text-muted">on {plural(f.cards, "card")}, for example “{f.example}”</span></span>
+                </label>
+              </li>
+            ))}
+          </ul>
+          {here > 0 && <p className="mt-3 text-sm text-muted">This choice also changes the cards you already have. To apply it to them, choose the update option below; your schedule and review history stay.</p>}
+        </Section>
+      )}
+
       <Section title="Cards you already have" description="Cards are recognised by Anki's own ids, so a card with the same text from another deck isn't mistaken for a duplicate.">
         {here === 0 ? (
           <p className="text-sm text-muted">None of these cards were imported before. If you import this deck again later, they will be recognised.</p>
         ) : (
           <>
-            <p className="mb-3 text-sm">{plural(here, "card")} from this file {here === 1 ? "is" : "are"} already here: {same} unchanged, {changed} changed in Anki{edited ? `, ${edited} changed in Anki and also edited here` : ""}.</p>
+            <p className="mb-3 text-sm">{plural(here, "card")} from this file {here === 1 ? "is" : "are"} already here: {same.toLocaleString("en")} unchanged, {changed.toLocaleString("en")} different in this file{edited ? `, ${edited} different and also edited here` : ""}.</p>
             <div className="flex flex-col gap-2" role="radiogroup" aria-label="Cards you already have">
               <Choice name={`${uid}-dup`} checked={o.duplicates === "skip"} onChange={() => set({ duplicates: "skip", overwriteEdited: false })} title="Skip them">Only new cards are added.</Choice>
-              <Choice name={`${uid}-dup`} checked={o.duplicates === "update"} onChange={() => set({ duplicates: "update" })} title="Update the ones that changed in Anki">Replaces their text and media. Your schedule and review history stay as they are.</Choice>
+              <Choice name={`${uid}-dup`} checked={o.duplicates === "update"} onChange={() => set({ duplicates: "update" })} title="Update the ones that are different">Replaces their text and media. Your schedule and review history stay as they are.</Choice>
               <Choice name={`${uid}-dup`} checked={o.duplicates === "copy"} onChange={() => set({ duplicates: "copy", overwriteEdited: false })} title="Import everything again as separate copies">Adds {plural(a.cards.length, "new card")}, and you will study both versions.</Choice>
             </div>
             {o.duplicates === "update" && (
@@ -326,6 +347,7 @@ export function SummaryTable({ analysis: a, decks, options: o, plan }: { analysi
     ["Not supported, left out", skippedCards(a)],
     ["Pictures, sounds, videos", `${kind("image")}, ${kind("audio")}, ${kind("video")}`],
     ["Media missing or not usable", unusable],
+    ...(o.fields?.length ? [["Fields added to the answer", o.fields.join(", ")] as [string, ReactNode]] : []),
     ["Tags", o.tags ? "Imported" : "Not imported"],
     ["Schedule", o.schedule === "reference" ? "All cards start new; the Anki schedule is kept as a reference" : "All cards start new with FSRS-6"],
   ];
