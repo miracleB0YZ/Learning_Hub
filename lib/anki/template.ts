@@ -11,7 +11,9 @@ type Node = { text: string } | { field: string; filters: string[] } | { section:
 export const FRONT_MARK = "\ue002";
 
 export function parseTemplate(source: string, issues: Set<Issue>): Node[] {
-  const text = source.replace(/<!--[\s\S]*?-->/g, "");
+  let text = source.replace(/<!--[\s\S]*?-->/g, "");
+  // Buttons that only a script gives a purpose. Their label is part of the template, never of a note.
+  if (/<script\b/i.test(text)) text = text.replace(/<(a|button)\b(?![^<>]*\bhref\b)[^<>]*>[^<{]*<\/\1\s*>/gi, "");
   if (/\{\{=.*?=\}\}/.test(text)) issues.add("template-syntax");
   const root: Node[] = [];
   const stack: { name: string; children: Node[] }[] = [{ name: "", children: root }];
@@ -40,6 +42,16 @@ export function parseTemplate(source: string, issues: Set<Issue>): Node[] {
   if (at < text.length) stack[stack.length - 1].children.push({ text: text.slice(at) });
   if (stack.length > 1) issues.add("template-syntax");
   return root;
+}
+
+/** Names of the fields a template shows only through a script, which never runs here. */
+export function scriptOnlyFields(sources: readonly string[], fields: readonly string[]): string[] {
+  const names = (s: string) => new Set([...s.matchAll(/\{\{[#^]?([^{}]*)\}\}/g)].map((m) => m[1].split(":").at(-1)!.trim()));
+  const scripts = /<script\b[\s\S]*?(?:<\/script\s*>|$)/gi;
+  const all = sources.join("\n").replace(/<!--[\s\S]*?-->/g, "");
+  const inside = names((all.match(scripts) ?? []).join("\n"));
+  const outside = names(all.replace(scripts, ""));
+  return fields.filter((f) => inside.has(f) && !outside.has(f));
 }
 
 export const isEmptyField = (s: string) => /^(?:\s|<\/?(?:br|div)\s?\/?>)*$/i.test(s);
@@ -132,6 +144,8 @@ export interface RenderInput {
   cloze: number | null;
   side: "question" | "answer";
   issues: Set<Issue>;
+  /** Writes {{Tags}} on the card. Off by default: tags are imported as tags. */
+  printTags?: boolean;
 }
 
 export function renderTemplate(nodes: Node[], input: RenderInput): { html: string; hints: string[] } {
@@ -142,6 +156,10 @@ export function renderTemplate(nodes: Node[], input: RenderInput): { html: strin
   const value = (n: { field: string; filters: string[] }): string => {
     if (n.field === "FrontSide" && side === "answer") return FRONT_MARK;
     if (!has(n.field)) {
+      if (n.field === "Tags" && special.Tags && !input.printTags) {
+        issues.add("tags");
+        return "";
+      }
       if (Object.hasOwn(special, n.field)) return special[n.field];
       issues.add("missing-field");
       return "";

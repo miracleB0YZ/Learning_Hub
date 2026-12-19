@@ -9,7 +9,7 @@ import { cardText } from "../review/card-text.ts";
 import { AnkiError, LIMITS } from "./limits.ts";
 import { detectMedia, type MediaKind } from "./media.ts";
 import { num, readProto, str } from "./proto.ts";
-import { FRONT_MARK, parseTemplate, renderTemplate } from "./template.ts";
+import { FRONT_MARK, isEmptyField, parseTemplate, renderTemplate, scriptOnlyFields } from "./template.ts";
 import { openZip, readEntry, unzstd, type ZipArchive, type ZipEntry } from "./zip.ts";
 
 /** Anki's scheduling of one card, kept as a reference and never applied. */
@@ -97,6 +97,7 @@ export type Progress = (step: "extract" | "parse" | "convert" | "media", done: n
 
 const ISSUES: Record<Issue, [title: string, detail: string]> = {
   script: ["Scripts were removed", "Imported code never runs. Anything a script would have drawn is missing from these cards."],
+  tags: ["Tags aren't printed on the card", "The template writes the note's tags on the card. They are imported as tags instead, so the question starts with its own text."],
   embed: ["Embedded pages were removed", "Frames and plug-in content can't be imported."],
   svg: ["Drawings inside the card were removed", "SVG can contain scripts, so inline drawings aren't imported."],
   "unsafe-link": ["Unsafe links were removed", "Only web and e-mail links are kept. The link's text stays."],
@@ -323,7 +324,12 @@ export async function analysePackage(blob: Blob, fileName: string, SQL: SqlJsSta
       cloze: type.cloze ? row.ord + 1 : null,
       issues: ctx.issues,
     };
-    const q = renderTemplate(parsed.q, { ...input, side: "question" });
+    let q = renderTemplate(parsed.q, { ...input, side: "question" });
+    // A question made of nothing but the tags keeps them.
+    if (ctx.issues.has("tags") && !htmlToMarkdown(q.html, { issues: new Set(), media: () => null })) {
+      ctx.issues.delete("tags");
+      q = renderTemplate(parsed.q, { ...input, side: "question", printTags: true });
+    }
     const a = renderTemplate(parsed.a, { ...input, side: "answer" });
     // Pictures pasted as text aren't imported, and would only make the card slow to read.
     const [question, answer] = [q.html, a.html].map((h) => h.replace(/data:[^"'\s)<>]{200,}/g, "data:"));
@@ -433,6 +439,18 @@ export async function analysePackage(blob: Blob, fileName: string, SQL: SqlJsSta
   if (longNames.size) extra.push({ code: "deck-name", title: "Long deck names are shortened", detail: "Deck names here can have 120 characters.", count: longNames.size, examples: [...longNames].slice(0, EXAMPLES).map((d) => d.slice(0, 90)) });
   if (repeated) extra.push({ code: "duplicate-card", title: "The package repeats some cards", detail: "Each card is imported once.", count: repeated, examples: [] });
   const warnings: Warning[] = [...issues].map(([code, t]) => ({ code, title: ISSUES[code][0], detail: ISSUES[code][1], count: t.list()[0].count, examples: t.list()[0].examples }));
+  // Says which information the removed scripts would have shown.
+  const script = warnings.find((w) => w.code === "script");
+  if (script) {
+    const lost = new Set<string>();
+    for (const [id, t] of col.types) {
+      const only = scriptOnlyFields([...t.templates.values()].flatMap((x) => [x.question, x.answer]), t.fields);
+      if (!only.length) continue;
+      const at = only.map((f) => [f, t.fields.indexOf(f)] as const);
+      for (const n of col.notes.values()) if (n.type === id) for (const [f, i] of at) if (!isEmptyField(n.values[i] ?? "")) lost.add(f);
+    }
+    if (lost.size) script.detail += ` Only a script shows these fields, so they are left out: ${[...lost].slice(0, 20).join(", ")}${lost.size > 20 ? " and more" : ""}.`;
+  }
 
   const notesByType = count([...col.notes.values()].map((n) => n.type));
   const cardsByType = count(col.cards.map((c) => col.notes.get(c.note)?.type));

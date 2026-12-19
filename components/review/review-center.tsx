@@ -276,6 +276,8 @@ function UnfinishedImports({ onChange }: { onChange: () => Promise<void> }) {
   );
 }
 
+const cardCount = (n: number) => `${n.toLocaleString("en")} card${n === 1 ? "" : "s"}`;
+
 function Decks({ data }: { data: ReviewData }) {
   const names = useNames(data);
   const study = useStartStudy();
@@ -302,7 +304,7 @@ function Decks({ data }: { data: ReviewData }) {
           return (
             <li key={d.id} className="flex min-w-0 flex-col rounded-[var(--radius-card)] border border-line bg-surface p-4">
               <Link href={`/review/decks/${d.id}`} className="break-words font-medium text-navy hover:text-blue">{d.name}</Link>
-              <p className="mt-0.5 text-xs text-muted">{cards} card{cards === 1 ? "" : "s"}{below.length ? ` in ${below.length + 1} decks` : ""}{d.subject_id ? ` · ${names.subject(d.subject_id)}` : ""}</p>
+              <p className="mt-0.5 text-xs text-muted">{cardCount(cards)}{below.length ? ` in ${below.length + 1} decks` : ""}{d.subject_id ? ` · ${names.subject(d.subject_id)}` : ""}</p>
               {d.description && <p className="mt-2 line-clamp-2 text-sm text-muted">{d.description}</p>}
               <div className="mt-3 flex gap-2">
                 {studyButton(node)}
@@ -314,7 +316,7 @@ function Decks({ data }: { data: ReviewData }) {
                     <li key={b.deck.id} className="flex items-center justify-between gap-2 py-1 text-sm" style={{ paddingLeft: `${Math.min(b.depth - 1, 4) * 0.9}rem` }}>
                       <span className="min-w-0">
                         <Link href={`/review/decks/${b.deck.id}`} className="block truncate text-navy hover:text-blue" title={b.deck.name}>{b.label}</Link>
-                        <span className="text-xs text-muted">{b.deck.cards} card{b.deck.cards === 1 ? "" : "s"}</span>
+                        <span className="text-xs text-muted">{cardCount(flatten(b).reduce((n, x) => n + x.deck.cards, 0))}</span>
                       </span>
                       {studyButton(b, true)}
                     </li>

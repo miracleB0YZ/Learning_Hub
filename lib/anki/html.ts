@@ -10,6 +10,7 @@ import { LIMITS } from "./limits.ts";
 
 export type Issue =
   | "script"
+  | "tags"
   | "embed"
   | "unsafe-link"
   | "remote-media"

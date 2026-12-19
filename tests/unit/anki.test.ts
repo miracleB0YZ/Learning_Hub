@@ -127,6 +127,29 @@ describe("templates", () => {
     assert.equal((await one(t, "{{Word}}", { Word: "a", Hint: "" })).cards[0].front, "no hint a");
     assert.equal((await one(t, "{{Word}}", { Word: "a", Hint: "x" })).cards[0].front, "Hint: x a");
   });
+  // The layout of a widely shared vocabulary deck: tags, dead buttons and labels written by a script.
+  test("what only a script made useful is left out and named", async () => {
+    const Deck = {
+      fields: ["Word", "Kind", "Meaning", "Extra"],
+      templates: [{
+        q: "{{#Tags}}<span>{{Tags}}</span>{{/Tags}}<a target=_blank class=Feedback>Feedback</a><button>Play</button><a href=https://example.com>Site</a><a class=w>{{Word}}</a><script>show('{{Kind}}', '{{Word}}', '{{Extra}}')</script>",
+        a: "{{FrontSide}}<hr id=answer>{{Meaning}}",
+      }],
+    };
+    const a = await analyse(apkg([{ guid: "s1", fields: ["neko", "noun", "cat", ""], tags: " n5 animals ", model: "Deck" }], { models: { Deck } }));
+    assert.equal(a.cards[0].front, "[Site](https://example.com/)neko");
+    assert.equal(a.cards[0].back, "cat");
+    assert.deepEqual(a.cards[0].tags, ["n5", "animals"]);
+    assert.deepEqual([...a.cards[0].issues].sort(), ["script", "tags"]);
+    assert.match(a.warnings.find((w) => w.code === "script")!.detail, /left out: Kind\.$/);
+  });
+
+  test("a question made only of its tags keeps them", async () => {
+    const a = await analyse(apkg([{ guid: "t1", fields: ["x", "y"], tags: " capital ", model: "T" }], { models: { T: { fields: ["A", "B"], templates: [{ q: "{{Tags}}", a: "{{A}}" }] } } }));
+    assert.equal(a.cards[0].front, "capital");
+    assert.deepEqual(a.cards[0].issues, []);
+  });
+
   test("an answer that doesn't repeat the question is kept whole", async () => {
     const [c] = (await one("{{A}}", "{{B}} and {{A}}", { A: "one", B: "two" })).cards;
     assert.equal(c.back, "two and one");
@@ -338,6 +361,7 @@ describe("what an import will do", () => {
   });
 
   test("card text for lists", () => {
+    assert.equal(cardText("# 妙\n\n- ### 彼が **妙**だ\n\n  ### odd\n1. ## two"), "妙 - 彼が 妙だ odd 1. two");
     const f = "a".repeat(64);
     assert.equal(cardText(`**猫** \\*not\\* ![](media:${f}.png) ![sound](media:${f}.mp3)`), "猫 *not* [picture] [audio]");
     assert.equal(cardText("a_b and 2*3*4 $x^2$"), "a_b and 234 $x^2$");

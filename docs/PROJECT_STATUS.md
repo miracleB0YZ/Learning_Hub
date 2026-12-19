@@ -78,7 +78,8 @@ production Supabase project, and no real documents were used.
 - Cards have no suspended state. Tags come from Anki imports and can be filtered
   on a deck's page; they can't be edited yet.
 - Anki import: checked with decks exported by Anki 26.9.4 from synthetic
-  content, not with real shared decks. Card styling (CSS), scripts, Image
+  content and with one real shared deck. Labels that a template adds with a
+  script are missing; the preview names the fields. Card styling (CSS), scripts, Image
   Occlusion, text-to-speech and SVG pictures aren't carried over. CSV and
   `.colpkg` files aren't supported. An interrupted import needs the same file
   again to continue.
