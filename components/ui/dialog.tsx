@@ -19,6 +19,11 @@ export function Dialog({ open, title, onClose, children }: DialogProps) {
     if (!el) return;
     if (open && !el.open) el.showModal();
     if (!open && el.open) el.close();
+    // Close when unmounted or hidden. Next.js keeps visited pages mounted but
+    // hidden, and a modal left open there would make the new page inert.
+    return () => {
+      if (el.open) el.close();
+    };
   }, [open]);
 
   return (

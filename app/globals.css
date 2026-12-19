@@ -71,3 +71,81 @@ body {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Study Reader */
+.textLayer mark.reader-hit {
+  background: rgb(250 204 21 / 0.55);
+  color: transparent;
+  border-radius: 2px;
+}
+.reader-outline ul {
+  list-style: none;
+  margin: 0;
+  padding-left: 0.75rem;
+}
+.reader-outline > div > ul {
+  padding-left: 0;
+}
+.reader-outline a {
+  display: block;
+  cursor: pointer;
+  border-radius: var(--radius-control);
+  padding: 0.3rem 0.5rem;
+  color: var(--color-ink);
+}
+.reader-outline a:hover {
+  background: var(--color-canvas);
+  color: var(--color-blue);
+}
+
+/* Rendered notes */
+.note-prose {
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.note-prose > * + * {
+  margin-top: 0.75em;
+}
+.note-prose h1 { font-size: 1.5rem; font-weight: 600; color: var(--color-navy); }
+.note-prose h2 { font-size: 1.25rem; font-weight: 600; color: var(--color-navy); }
+.note-prose h3 { font-size: 1.05rem; font-weight: 600; }
+.note-prose ul { list-style: disc; padding-left: 1.4rem; }
+.note-prose ol { list-style: decimal; padding-left: 1.4rem; }
+.note-prose li + li { margin-top: 0.25em; }
+.note-prose blockquote {
+  border-left: 3px solid var(--color-line);
+  padding-left: 0.9rem;
+  color: var(--color-muted);
+}
+.note-prose code {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  background: var(--color-canvas);
+  border: 1px solid var(--color-line);
+  border-radius: 4px;
+  padding: 0.05rem 0.3rem;
+}
+.note-prose pre {
+  background: var(--color-canvas);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+  padding: 0.75rem;
+  overflow-x: auto;
+}
+.note-prose pre code { border: 0; padding: 0; background: none; }
+.note-prose table { border-collapse: collapse; display: block; overflow-x: auto; }
+.note-prose th, .note-prose td { border: 1px solid var(--color-line); padding: 0.35rem 0.6rem; }
+.note-prose .katex-display { overflow-x: auto; overflow-y: hidden; padding: 0.25rem 0; }
+
+/* Canvas boards: our group node draws its own frame. */
+.react-flow__node-group {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  border-radius: 14px;
+  box-shadow: none !important;
+}
+.react-flow__node.selected,
+.react-flow__node:focus-visible {
+  outline: none;
+}

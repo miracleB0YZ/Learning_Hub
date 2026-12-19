@@ -23,38 +23,58 @@ npm run typecheck
 ## Project structure
 
 ```
-app/                  Routes (Next.js App Router)
-  page.tsx            Dashboard
-  library, reader, review, notes, knowledge, progress
-  learn/[area]        Engineering and Languages environments
-  subjects/[id]       Subject workspace
-components/
-  layout/             Responsive app shell (sidebar, drawer, bottom nav)
-  ui/                 Design-system primitives
-  dashboard/          Dashboard sections
-  subjects/           Subject management
-lib/
-  subjects/           Subject types, validation, starter structure, store
-  data/               Data-access layer (repository interfaces + implementations)
-  navigation.ts       Navigation config
+app/(auth)/           Sign in, forgot and reset password
+app/(app)/            Signed-in pages: dashboard, library, reader, notes,
+                      review, knowledge (graph, boards, formulas,
+                      vocabulary), progress, search, learn, subjects
+components/           UI by feature (reader/, notes/, review/, knowledge/ …)
+lib/services/         Supabase data access, one module per feature
+lib/review/           FSRS-6 scheduler configuration
+lib/reader/, lib/notes/, lib/knowledge/
+                      Pure logic (anchors, search, wiki links, graph, canvas)
+lib/pdf/              PDF.js setup and per-page capability detection
+supabase/migrations/  Schema, Row Level Security, storage policies
+tests/unit, tests/db, tests/integration, tests/supabase
+scripts/              PDF.js asset copy, local Supabase wrapper
+docs/                 Status, decisions and progress log
 ```
 
 ## Status
 
-- Phase 1 (foundation): done. Subjects are stored in this browser only
-  (localStorage) behind a `SubjectRepository` interface.
-- Phase 2 (in progress): single-owner Supabase foundation.
-  - One owner account. No sign-up page, public sign-ups and anonymous
-    sign-ins disabled, and a database trigger that refuses any second account.
-  - `lib/supabase/`: browser and server clients (publishable key only);
-    `proxy.ts` refreshes the session and sends signed-out visitors to
-    `/sign-in`.
-  - Sign in, forgot password, reset password, sign out (this device only).
-  - `supabase/migrations/`: profiles, subjects, documents, the private
-    `documents` bucket, Row Level Security on every table and file, and the
-    single-owner guard.
-  - Subjects are stored in Supabase when it is configured, otherwise in this
-    browser (local mode).
+All core features are built and tested against a local Supabase stack. See
+[docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md) for the feature-by-feature
+status, [docs/DEVELOPMENT_PROGRESS.md](docs/DEVELOPMENT_PROGRESS.md) for what was
+verified, and [docs/TECHNICAL_DECISIONS.md](docs/TECHNICAL_DECISIONS.md) for why
+things work the way they do.
+
+- **My Library**: private PDF uploads (50 MB, PDF only), duplicate detection,
+  per-page text detection, subjects, tags, collections, search, delete.
+- **Study Reader**: progressive rendering, page jump, zoom, fit width/page,
+  full screen, outline, in-document search, resume on any device with a
+  conflict prompt, image-only page handling.
+- **Highlights**: four colours, comments, area highlights for diagrams and
+  scanned pages, page notes, bookmarks, linked notes and flashcards.
+- **My Notes**: Markdown with KaTeX maths, [[wiki links]] with autocomplete,
+  backlinks, broken-link detection, rename-safe links, tags, stars, source page.
+- **Review Center**: FSRS-6 (21 weights, 90% retention), decks, cards,
+  intervals on the grade buttons, append-only review history.
+- **Knowledge Workspace**: derived knowledge graph, typed relationships,
+  canvas boards (visual only), formulas, vocabulary.
+- **Search** (Ctrl K), live dashboard, Learning Progress, subject workspaces.
+
+## Running against a local Supabase (no production data)
+
+Needs Docker. Everything stays on your machine.
+
+```bash
+npm run supabase:start            # local stack with all migrations applied
+npm run test:integration          # 23 end-to-end service tests
+npm run dev:local                 # the app, pointed at the local stack
+```
+
+`dev:local` overrides `.env` for that one command only. Create a local owner
+in the local Studio or by running the integration tests once
+(`owner@local.test`, see `tests/integration/services.test.ts`).
 
 ## Supabase setup (single owner)
 
@@ -71,8 +91,16 @@ lib/
    - Recommended: enable MFA (TOTP) for the owner.
 3. Apply `supabase/migrations/*.sql` in filename order (Dashboard → SQL Editor,
    or `supabase db push`). Apply the single-owner guard after the owner exists.
+   All three migrations only add objects; none of them deletes or rewrites
+   existing rows.
 
-## Security tests
+## Tests
+
+- `npm test`: unit tests (FSRS-6 scheduling, wiki links, text anchors, PDF
+  checks, reader position and search, graph, canvas) plus the database
+  security tests below. No network.
+- `npm run test:integration`: needs `npm run supabase:start`; refuses to run
+  against anything that isn't localhost.
 
 - `npm run test:db`: applies every migration to an in-process Postgres
   (PGlite) and proves, with simulated identities, that another account and

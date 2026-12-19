@@ -1,11 +1,36 @@
 "use client";
 
-import { GraduationCap, Menu, MoreHorizontal, X } from "lucide-react";
+import { GraduationCap, Menu, MoreHorizontal, Search, X } from "lucide-react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { type ReactNode, Suspense, useEffect, useState } from "react";
 import { AccountMenu } from "@/components/auth/account-menu";
 import { AREA_NAV, isActive, MAIN_NAV, type NavItem } from "@/lib/navigation";
+
+/** Search box entry in the sidebar; Ctrl/Cmd+K opens search from anywhere. */
+function SearchEntry() {
+  const router = useRouter();
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        router.push("/search");
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [router]);
+  return (
+    <Link
+      href="/search"
+      className="flex h-9 items-center gap-2 rounded-[var(--radius-control)] border border-line bg-canvas px-3 text-sm text-muted hover:border-blue/40 hover:text-ink"
+    >
+      <Search className="size-4" aria-hidden />
+      <span className="flex-1">Search</span>
+      <kbd className="rounded border border-line bg-surface px-1.5 text-[10px] font-medium">Ctrl K</kbd>
+    </Link>
+  );
+}
 
 function Brand() {
   return (
@@ -147,6 +172,9 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className="flex h-16 items-center border-b border-line px-3">
           <Brand />
         </div>
+        <div className="px-3 pt-3">
+          <SearchEntry />
+        </div>
         <div className="flex-1 overflow-y-auto p-3">
           <NavContent />
         </div>
@@ -168,6 +196,9 @@ export function AppShell({ children }: { children: ReactNode }) {
           <Menu className="size-5" aria-hidden />
         </button>
         <Brand />
+        <Link href="/search" aria-label="Search" className="ml-auto flex size-10 items-center justify-center rounded-[var(--radius-control)] text-ink hover:bg-canvas">
+          <Search className="size-5" aria-hidden />
+        </Link>
       </header>
 
       {/* Navigation drawer (tablet and mobile) */}

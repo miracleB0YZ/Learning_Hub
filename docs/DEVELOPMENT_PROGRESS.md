@@ -1,0 +1,44 @@
+# Development progress
+
+## 2026-12-18: overnight work order
+
+| Task | Status | Verified by |
+|---|---|---|
+| A. Audit and status documents | COMPLETE | This folder. |
+| B. App foundation, global search entry | COMPLETE | Build, lint, type check; browser. |
+| C. Supabase review, corrective migration | COMPLETE locally / BLOCKED for production | `20261218180000_learning_workspace.sql` applies cleanly to local Supabase (Postgres 17) and PGlite; `npm run test:db` 19/19. Not applied to production (needs approval). |
+| D. Library | COMPLETE | Integration tests (upload, private file, signed URL, non-PDF rejected, search, collections, delete cascade); browser upload of a generated 30-page PDF. |
+| E. Reader | COMPLETE | Browser: render, page jump, search ("chapter 3": 4 matches, image pages skipped), position saved, reload restores page 12, phone opens at the position saved on desktop. |
+| F. Annotations | COMPLETE | Browser: text highlight, area highlight on an image-only page, page note, bookmark; integration tests for storage. |
+| G. Notes | COMPLETE | Browser: Thai/Japanese/Chinese heading, inline and block maths, `[[` autocomplete, missing link → create, backlink shown, rename rewrites the source note. |
+| H. Graph | COMPLETE | Browser: graph renders, relationship "Derived from" added and shown; unit tests for graph building, local view and layout. |
+| I. Canvas | COMPLETE | Browser: text, formula and group nodes, arrow drawn, autosave, reload restores 3 nodes and 1 arrow; unit tests for conversion and duplicate. |
+| J. Review | COMPLETE | Browser: card created with first deck, review shows 1m/6m/10m/8d, graded Good; unit tests confirm FSRS-6 (21 weights). |
+| K. Integration | COMPLETE | Dashboard, progress, search and subject pages show real data; deep links between reader, notes, cards, graph and boards. |
+| L. QA | COMPLETE | See "Checks" below. |
+| M. Final audit | COMPLETE | `docs/PROJECT_STATUS.md`. |
+
+## Checks (container, Node 26.15.1)
+
+- `npm run test:unit`: 37 passed.
+- `npm run test:db`: 19 passed.
+- `npm run test:integration`: 23 passed (local Supabase).
+- `npm run typecheck`, `npm run lint`, `npm run build`: passed.
+- Browser checks above, in `next dev` and again in a production build
+  (`next build && next start`), with no console errors.
+
+## Bugs found and fixed during browser testing
+
+- A dialog left open on a page that Next.js kept mounted in the background made
+  the next page unclickable for text selection. Dialogs now close when hidden.
+- The reader measured its width before the scroll area existed, so "fit width"
+  used a fixed 800 px. It now observes the scroll area directly.
+- Duplicate form ids across background pages; forms now use `useId()`.
+- Canvas: the empty-board view zoomed in too far, KaTeX styles were missing,
+  and arrows couldn't be drawn between two "source" handles.
+
+## Not done
+
+- Production migrations and dashboard settings (need the owner).
+- Testing on real iPhone/iPad Safari.
+- AI tutor, OCR, offline reading, 3D bookshelf (out of scope).

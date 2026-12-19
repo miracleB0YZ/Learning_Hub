@@ -40,3 +40,9 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# generated PDF.js assets (scripts/copy-pdfjs-assets.mjs)
+/public/pdfjs/
+
+# local Supabase CLI state
+/supabase/.temp/

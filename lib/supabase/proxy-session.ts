@@ -18,7 +18,14 @@ export async function updateSupabaseSession(request: NextRequest): Promise<NextR
       process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
     );
   } catch {
-    // Not configured yet: the app runs in local-only mode with browser storage.
+    // Production must never run without sign-in: fail closed.
+    if (process.env.NODE_ENV === "production" && process.env.ALLOW_LOCAL_MODE !== "true") {
+      return new NextResponse(
+        "MY LEARNING HUB is not configured: NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY are missing or invalid.",
+        { status: 503, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } },
+      );
+    }
+    // Development without Supabase: local-only mode with browser storage.
     return response;
   }
 

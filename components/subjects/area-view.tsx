@@ -132,7 +132,7 @@ export function AreaView({ areaId }: { areaId: LearningAreaId }) {
           <div className="flex flex-col gap-4">
             <p className="text-sm text-muted">
               <strong className="text-ink">{dialog.subject.name}</strong> will be removed. Documents, notes, and cards are not
-              deleted with it; in later phases they will simply become unassigned.
+              deleted with it; they simply become unassigned.
             </p>
             {deleteError && <p role="alert" className="text-sm text-danger">{deleteError}</p>}
             <div className="flex justify-end gap-2">
