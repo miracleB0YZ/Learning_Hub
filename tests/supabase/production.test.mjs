@@ -2,7 +2,7 @@
 //
 // Run:  npm run test:supabase
 //
-// Needs only the publishable key from .env.local (or .env). It never signs
+// Needs only the publishable key from .env.local. It never signs
 // up, never signs in anonymously, and never needs a second user. Cross-user
 // isolation is proven by `npm run test:db` with simulated identities.
 //

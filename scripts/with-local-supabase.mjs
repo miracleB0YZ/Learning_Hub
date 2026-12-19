@@ -4,7 +4,7 @@
 //
 // Usage: node scripts/with-local-supabase.mjs [--app] <command> [...args]
 //   --app  also points the app itself (NEXT_PUBLIC_SUPABASE_*) at the local
-//          stack, overriding .env / .env.local for this one command.
+//          stack, overriding .env.local for this one command.
 import { execFileSync, spawnSync } from "node:child_process";
 
 const out = execFileSync("npx", ["supabase", "status", "-o", "env"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], shell: process.platform === "win32" });

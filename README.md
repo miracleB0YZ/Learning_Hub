@@ -72,14 +72,14 @@ npm run test:integration          # 23 end-to-end service tests
 npm run dev:local                 # the app, pointed at the local stack
 ```
 
-`dev:local` overrides `.env` for that one command only. Create a local owner
+`dev:local` overrides `.env.local` for that one command only. Create a local owner
 in the local Studio or by running the integration tests once
 (`owner@local.test`, see `tests/integration/services.test.ts`).
 
 ## Supabase setup (single owner)
 
 1. Copy `.env.example` to `.env.local` and fill in the project URL and
-   publishable key. Never commit `.env.local` or `.env`.
+   publishable key. Never commit `.env.local`.
 2. In the Supabase dashboard:
    - Authentication → Sign In / Providers: turn **off** "Allow new users to
      sign up", keep **Anonymous sign-ins off**, turn off manual linking, keep
