@@ -51,7 +51,8 @@ import {
 } from "@/lib/services/annotations";
 import type { DocumentRecord } from "@/lib/services/documents";
 import { deviceId, getProgress, type ReadingProgress, saveProgress } from "@/lib/services/reading";
-import { type PanelTab, ReaderPanel } from "./reader-panel";
+import { useExitReader } from "./reader-origin";
+import { type CommentDraft, type PanelTab, ReaderPanel } from "./reader-panel";
 import { ReaderPage } from "./reader-page";
 
 interface Props {
@@ -379,6 +380,21 @@ export function PdfReader({ db, doc, url, initial, onUrlExpired }: Props) {
     if (a) setPanel("highlights");
   }, []);
 
+  // ---------- leaving ----------
+  const commentDraft = useRef<CommentDraft | null>(null);
+  const onCommentDraft = useCallback((d: CommentDraft | null) => {
+    commentDraft.current = d;
+  }, []);
+  const exitReader = useExitReader(doc.id);
+  const onExit = () =>
+    exitReader(() => {
+      // Both saves start now and finish in the background; leaving doesn't wait for them.
+      save.flush();
+      const draft = commentDraft.current;
+      if (draft) void onUpdateAnnotation(draft.annotation, { note: draft.note });
+      if (document.fullscreenElement) void document.exitFullscreen();
+    });
+
   // ---------- bookmarks ----------
   const currentBookmark = bookmarks.find((b) => b.page === page);
   async function toggleBookmark() {
@@ -504,6 +520,7 @@ export function PdfReader({ db, doc, url, initial, onUrlExpired }: Props) {
       onSelect={onSelectAnnotation}
       onUpdateAnnotation={onUpdateAnnotation}
       onDeleteAnnotation={onDeleteAnnotation}
+      onCommentDraft={onCommentDraft}
       searchSupported={searchSupported}
       query={query}
       onQuery={(q) => {
@@ -520,9 +537,9 @@ export function PdfReader({ db, doc, url, initial, onUrlExpired }: Props) {
       {/* Top bar */}
       <header className="flex shrink-0 flex-col border-b border-line bg-surface pt-[env(safe-area-inset-top)]">
         <div className="flex h-12 items-center gap-2 px-2 sm:px-3">
-          <Link href={`/library/${doc.id}`} className="flex size-9 shrink-0 items-center justify-center rounded text-muted hover:bg-canvas hover:text-ink" aria-label="Back to document">
+          <ToolButton label="Exit reader" onClick={onExit}>
             <ArrowLeft className="size-5" aria-hidden />
-          </Link>
+          </ToolButton>
           <h1 className="min-w-0 flex-1 truncate text-sm font-semibold text-navy" title={doc.title}>{doc.title}</h1>
           <span className="hidden text-xs text-muted sm:inline" role="status" aria-live="polite">
             {saveState === "saving" ? "Saving position…" : saveState === "saved" ? "Position saved" : saveState === "error" ? "Position not saved (offline?)" : ""}
