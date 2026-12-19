@@ -1,4 +1,5 @@
 import { type Db, likePattern, must } from "./db.ts";
+import { stickyHref } from "./stickies.ts";
 
 export type SearchKind = "document" | "note" | "subject" | "bookmark" | "flashcard" | "formula" | "vocabulary" | "board";
 
@@ -28,7 +29,7 @@ export async function globalSearch(db: Db, query: string, perKind = 8): Promise<
   const p = likePattern(q);
   const [docs, notes, subjects, bookmarks, cards, formulas, vocab, boards] = await Promise.all([
     db.from("documents").select("id, title, author, description").or(`title.ilike.${p},author.ilike.${p},description.ilike.${p},original_filename.ilike.${p}`).limit(perKind),
-    db.from("notes").select("id, title, content").or(`title.ilike.${p},content.ilike.${p}`).limit(perKind),
+    db.from("notes").select("id, title, content, document_id, page, annotations(kind)").or(`title.ilike.${p},content.ilike.${p}`).limit(perKind),
     db.from("subjects").select("id, name, description").or(`name.ilike.${p},description.ilike.${p}`).limit(perKind),
     db.from("bookmarks").select("id, title, page, document_id, documents(title)").ilike("title", p).limit(perKind),
     db.from("flashcards").select("id, front, back, deck_id").or(`front.ilike.${p},back.ilike.${p}`).limit(perKind),
@@ -39,8 +40,11 @@ export async function globalSearch(db: Db, query: string, perKind = 8): Promise<
   const out: SearchResult[] = [];
   for (const d of must(docs) as { id: string; title: string; author: string | null; description: string }[])
     out.push({ kind: "document", id: d.id, title: d.title, snippet: [d.author, snippet(d.description, q)].filter(Boolean).join(" · "), href: `/library/${d.id}` });
-  for (const n of must(notes) as { id: string; title: string; content: string }[])
-    out.push({ kind: "note", id: n.id, title: n.title, snippet: snippet(n.content, q), href: `/notes/${n.id}` });
+  for (const n of must(notes) as { id: string; title: string; content: string; document_id: string | null; page: number | null; annotations: { kind: string } | null }[]) {
+    // A sticky note opens where it sits on the page.
+    const onPage = n.annotations?.kind === "sticky_note" && n.document_id;
+    out.push({ kind: "note", id: n.id, title: n.title, snippet: snippet(n.content, q), href: onPage ? stickyHref(n.document_id!, n.page, n.id) : `/notes/${n.id}` });
+  }
   for (const s of must(subjects) as { id: string; name: string; description: string }[])
     out.push({ kind: "subject", id: s.id, title: s.name, snippet: s.description, href: `/subjects/${s.id}` });
   for (const b of must(bookmarks) as { id: string; title: string; page: number; document_id: string; documents: { title: string } | null }[])

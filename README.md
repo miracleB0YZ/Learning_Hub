@@ -54,6 +54,8 @@ things work the way they do.
   conflict prompt, image-only page handling.
 - **Highlights**: four colours, comments, area highlights for diagrams and
   scanned pages, page notes, bookmarks, linked notes and flashcards.
+- **Sticky notes**: movable notes on PDF pages, saved with the page and listed
+  in My Notes.
 - **My Notes**: Markdown with KaTeX maths, [[wiki links]] with autocomplete,
   backlinks, broken-link detection, rename-safe links, tags, stars, source page.
 - **Review Center**: FSRS-6 (21 weights, 90% retention), decks, cards,

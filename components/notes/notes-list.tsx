@@ -1,6 +1,6 @@
 "use client";
 
-import { FileText, NotebookPen, Plus, Search, Star } from "lucide-react";
+import { FileText, NotebookPen, Plus, Search, Star, StickyNote } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { CloudRequired, ErrorBlock, LoadingBlock } from "@/components/data/states";
@@ -11,7 +11,8 @@ import { Chip, TextInput } from "@/components/ui/fields";
 import { PageHeader } from "@/components/ui/page-header";
 import { useAsync, useDebouncedValue } from "@/lib/hooks/use-async";
 import { useDb } from "@/lib/hooks/use-db";
-import { allNoteTags, listNotes } from "@/lib/services/notes";
+import { stickyColor, type StickyColor } from "@/lib/reader/sticky";
+import { allNoteTags, listNotes, type NoteSummary } from "@/lib/services/notes";
 
 export function NotesList() {
   const db = useDb();
@@ -19,13 +20,16 @@ export function NotesList() {
   const [subjectId, setSubjectId] = useState<string | null>(null);
   const [tag, setTag] = useState<string | null>(null);
   const [starred, setStarred] = useState(false);
+  const [stickyOnly, setStickyOnly] = useState(false);
   const q = useDebouncedValue(search, 250);
   const notes = useAsync(() => (db ? listNotes(db, { search: q, subjectId, tag, bookmarkedOnly: starred }) : Promise.resolve([])), [db, q, subjectId, tag, starred]);
   const tags = useAsync(() => (db ? allNoteTags(db) : Promise.resolve([])), [db]);
   const subjectName = useSubjectName();
 
   if (!db) return <CloudRequired feature="My Notes" />;
-  const filtered = Boolean(q || subjectId || tag || starred);
+  const filtered = Boolean(q || subjectId || tag || starred || stickyOnly);
+  const isSticky = (n: NoteSummary) => n.annotations?.kind === "sticky_note";
+  const list = stickyOnly ? notes.data?.filter(isSticky) : notes.data;
 
   return (
     <div>
@@ -52,6 +56,14 @@ export function NotesList() {
         >
           <Star className={`size-4 ${starred ? "fill-blue" : ""}`} aria-hidden /> Starred
         </button>
+        <button
+          type="button"
+          onClick={() => setStickyOnly(!stickyOnly)}
+          aria-pressed={stickyOnly}
+          className={`inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-[var(--radius-control)] border px-3 text-sm ${stickyOnly ? "border-blue bg-blue-soft text-blue" : "border-line bg-surface text-ink"}`}
+        >
+          <StickyNote className="size-4" aria-hidden /> Sticky notes
+        </button>
       </div>
       {(tags.data?.length ?? 0) > 0 && (
         <div className="mb-4 flex flex-wrap gap-1.5" aria-label="Filter by tag">
@@ -65,7 +77,7 @@ export function NotesList() {
 
       {notes.status === "error" && <ErrorBlock message={notes.error} onRetry={notes.reload} />}
       {notes.status === "loading" && !notes.data && <LoadingBlock />}
-      {notes.data && notes.data.length === 0 && (
+      {list && list.length === 0 && (
         <EmptyState
           icon={NotebookPen}
           title={filtered ? "No notes match" : "Create your first note"}
@@ -82,12 +94,16 @@ export function NotesList() {
           )}
         </EmptyState>
       )}
-      {notes.data && notes.data.length > 0 && (
+      {list && list.length > 0 && (
         <ul className="divide-y divide-line overflow-hidden rounded-[var(--radius-card)] border border-line bg-surface">
-          {notes.data.map((n) => (
+          {list.map((n) => (
             <li key={n.id}>
               <Link href={`/notes/${n.id}`} className="flex items-start gap-3 px-4 py-3 hover:bg-canvas">
-                <NotebookPen className="mt-0.5 size-4 shrink-0 text-muted" aria-hidden />
+                {isSticky(n) ? (
+                  <StickyNote className="mt-0.5 size-4 shrink-0 text-ink/60" style={{ fill: stickyColor(n.annotations!.color as StickyColor).paper }} aria-label="Sticky note" />
+                ) : (
+                  <NotebookPen className="mt-0.5 size-4 shrink-0 text-muted" aria-hidden />
+                )}
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center gap-1.5">
                     <span className="truncate font-medium text-ink">{n.title}</span>

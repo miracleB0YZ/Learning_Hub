@@ -10,6 +10,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  Eye,
+  EyeOff,
   Maximize,
   Minimize,
   MoveHorizontal,
@@ -19,21 +21,25 @@ import {
   Search,
   SquareDashedMousePointer,
   StickyNote,
+  StickyNotePlus,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
 import Link from "next/link";
 import type { PDFDocumentProxy } from "pdfjs-dist";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Document } from "react-pdf";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { TextArea } from "@/components/ui/fields";
-import { useDebouncedCallback } from "@/lib/hooks/use-async";
+import { useAsync, useDebouncedCallback } from "@/lib/hooks/use-async";
+import { useLocalValue } from "@/lib/hooks/use-local-value";
+import { useMedia } from "@/lib/hooks/use-media";
 import { PDF_OPTIONS } from "@/lib/pdf/pdfjs";
 import type { NormalizedRect } from "@/lib/reader/anchors";
 import { type FitMode, isNewerElsewhere, locate, nextZoom, pageWidth, scrollTopFor } from "@/lib/reader/position";
 import { type PageSelection, readSelection } from "@/lib/reader/selection";
+import { newRect } from "@/lib/reader/sticky";
 import { type SearchHit, searchPages } from "@/lib/reader/text-search";
 import {
   addBookmark,
@@ -50,16 +56,22 @@ import {
   updateAnnotation,
 } from "@/lib/services/annotations";
 import type { DocumentRecord } from "@/lib/services/documents";
+import { noteTitles } from "@/lib/services/notes";
 import { deviceId, getProgress, type ReadingProgress, saveProgress } from "@/lib/services/reading";
 import { useExitReader } from "./reader-origin";
 import { type CommentDraft, type PanelTab, ReaderPanel } from "./reader-panel";
 import { ReaderPage } from "./reader-page";
+import { NO_STICKY, StickyContext, type StickyContextValue, type StickyUi, usePageStickies, useStickyStore } from "./sticky-context";
+import { ConnectStickyDialog, DeleteStickyDialog, StickySheet } from "./sticky-dialogs";
+import { StickyPanel } from "./sticky-panel";
 
 interface Props {
   db: SupabaseClient;
   doc: DocumentRecord;
   url: string;
   initial: ReadingProgress | null;
+  /** A sticky note to go to once the book is open. */
+  openNoteId?: string | null;
   onUrlExpired: () => void;
 }
 
@@ -70,7 +82,7 @@ type Pending =
 const SAVE_DELAY_MS = 1200;
 const RENDER_MARGIN = "150% 0px";
 
-export function PdfReader({ db, doc, url, initial, onUrlExpired }: Props) {
+export function PdfReader({ db, doc, url, initial, openNoteId, onUrlExpired }: Props) {
   const file = useMemo(() => ({ url }), [url]);
   const options = useMemo(() => ({ ...PDF_OPTIONS }), []);
   const myDevice = useMemo(() => deviceId(), []);
@@ -390,10 +402,160 @@ export function PdfReader({ db, doc, url, initial, onUrlExpired }: Props) {
     exitReader(() => {
       // Both saves start now and finish in the background; leaving doesn't wait for them.
       save.flush();
+      void stickies.flushAll();
+      setStickyUiState(NO_STICKY); // the page stays mounted while hidden; do not come back mid-edit
       const draft = commentDraft.current;
       if (draft) void onUpdateAnnotation(draft.annotation, { note: draft.note });
       if (document.fullscreenElement) void document.exitFullscreen();
     });
+
+  // ---------- sticky notes ----------
+  const { store: stickies, load: stickyLoad } = useStickyStore(db, doc.id);
+  const [stickyUi, setStickyUiState] = useState<StickyUi>(NO_STICKY);
+  const [stickyHiddenValue, setStickyHidden] = useLocalValue("mlh:sticky-notes-hidden");
+  const stickyHidden = stickyHiddenValue === "1";
+  const stickySheet = useMedia("(max-width: 639px), (max-height: 480px)");
+  const [deletingSticky, setDeletingSticky] = useState<string | null>(null);
+  const [connectingSticky, setConnectingSticky] = useState<string | null>(null);
+  const stickiesHere = usePageStickies(stickies, page);
+  const hasNoteLinks = useSyncExternalStore(stickies.subscribe, () => stickies.all().some((e) => e.local.content.includes("[[")));
+  const titles = useAsync(() => (hasNoteLinks ? noteTitles(db) : Promise.resolve([])), [db, hasNoteLinks]).data;
+
+  const pageSize = useCallback((n: number) => ({ width, height: Math.round(width * (aspects[n] ?? defaultAspect)) }), [width, aspects, defaultAspect]);
+
+  /** Scrolls to a sticky note, `line` of the way down the window. */
+  const revealSticky = useCallback(
+    (id: string, line = 1 / 3) => {
+      const el = scrollRef.current;
+      const note = stickies.get(id)?.local;
+      const pageEl = note && el?.querySelector<HTMLElement>(`[data-reader-page="${note.page}"]`);
+      if (!el || !pageEl) return;
+      const top = Math.max(0, pageEl.offsetTop + note.rect.y * pageEl.offsetHeight - el.clientHeight * line);
+      setVisible((v) => new Set([...v, note.page]));
+      // Kept here too, so a change of width before the scroll event lands in the same spot.
+      position.current = locate(pageBoxes(), top, el.clientHeight);
+      suppressSaveUntil.current = 0;
+      el.scrollTo({ top, left: pageEl.offsetLeft + note.rect.x * pageEl.offsetWidth - el.clientWidth / 4 });
+    },
+    [stickies, pageBoxes],
+  );
+
+  const setStickyUi = useCallback(
+    (patch: Partial<StickyUi>) => {
+      setStickyUiState((ui) => ({ ...ui, ...patch }));
+      // The sheet covers the lower part of a small screen; bring the note above it.
+      if (patch.editing && stickySheet) revealSticky(patch.editing, 0.08);
+    },
+    [stickySheet, revealSticky],
+  );
+
+  function addSticky() {
+    if (stickyLoad === "unavailable") {
+      setNotice("Sticky notes aren't switched on yet. They need the sticky_notes database migration.");
+      return;
+    }
+    const pageEl = scrollRef.current?.querySelector<HTMLElement>(`[data-reader-page="${page}"]`);
+    if (!scrollRef.current || !pageEl) return;
+    const view = scrollRef.current.getBoundingClientRect();
+    const box = pageEl.getBoundingClientRect();
+    const left = Math.max(view.left, box.left);
+    const top = Math.max(view.top, box.top);
+    const visible = { left: left - box.left, top: top - box.top, width: Math.min(view.right, box.right) - left, height: Math.min(view.bottom, box.bottom) - top };
+    const id = crypto.randomUUID();
+    stickies.add({
+      id,
+      noteId: crypto.randomUUID(),
+      page,
+      color: "yellow",
+      rect: newRect(visible, { width: box.width, height: box.height }, stickies.onPage(page).map((e) => e.local.rect)),
+      collapsed: false,
+      title: "",
+      autoTitle: "",
+      content: "",
+      updatedAt: "",
+    });
+    setStickyHidden(null);
+    setAreaTool(false);
+    setPending(null);
+    if (!window.matchMedia("(min-width: 1024px)").matches) setPanel(null);
+    setStickyUi({ active: id, editing: id, placing: null });
+  }
+
+  const openSticky = useCallback(
+    (id: string) => {
+      if (stickies.get(id)?.local.collapsed) stickies.place(id, { collapsed: false });
+      setStickyUiState({ active: id, editing: null, placing: null });
+      // Below this width the panel lies over the page.
+      if (!window.matchMedia("(min-width: 1024px)").matches) setPanel(null);
+      revealSticky(id);
+    },
+    [stickies, revealSticky],
+  );
+
+  const detachSticky = useCallback(
+    async (id: string) => {
+      try {
+        await stickies.detach(id);
+        setStickyUiState(NO_STICKY);
+        setNotice("The note is now a standalone note in My Notes.");
+      } catch (e) {
+        setNotice(e instanceof Error ? e.message : "The note couldn't be taken off the page.");
+      }
+    },
+    [stickies],
+  );
+
+  async function deleteSticky(id: string) {
+    setDeletingSticky(null);
+    setStickyUiState(NO_STICKY);
+    try {
+      await stickies.remove(id);
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : "Couldn't delete the note.");
+    }
+  }
+
+  // Opened from search or My Notes: go to that note once, when the pages have their size.
+  const toOpen = useRef(openNoteId ?? null);
+  useEffect(() => {
+    if (!toOpen.current || !numPages || !natural || stickyLoad === "loading") return;
+    const t = setTimeout(() => {
+      const target = stickies.all().find((e) => e.local.noteId === toOpen.current);
+      toOpen.current = null;
+      if (target) openSticky(target.local.id);
+    }, 0);
+    return () => clearTimeout(t);
+  }, [numPages, natural, stickyLoad, stickies, openSticky]);
+
+  const stickyContext = useMemo<StickyContextValue>(
+    () => ({
+      store: stickies,
+      ui: stickyUi,
+      setUi: setStickyUi,
+      hidden: stickyHidden,
+      sheet: stickySheet,
+      titles: titles ?? [],
+      pageSize,
+      askDelete: setDeletingSticky,
+      connect: setConnectingSticky,
+      detach: (id) => void detachSticky(id),
+    }),
+    [stickies, stickyUi, setStickyUi, stickyHidden, stickySheet, titles, pageSize, detachSticky],
+  );
+
+  // While text is being selected on a page, sticky notes in the way let the pointer through.
+  const startPageDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    const el = e.currentTarget;
+    if (e.pointerType === "touch" || (e.target as HTMLElement).closest("[data-sticky]")) return;
+    el.dataset.selecting = "";
+    const stop = () => {
+      delete el.dataset.selecting;
+      window.removeEventListener("pointerup", stop);
+      window.removeEventListener("pointercancel", stop);
+    };
+    window.addEventListener("pointerup", stop);
+    window.addEventListener("pointercancel", stop);
+  };
 
   // ---------- bookmarks ----------
   const currentBookmark = bookmarks.find((b) => b.page === page);
@@ -457,6 +619,7 @@ export function PdfReader({ db, doc, url, initial, onUrlExpired }: Props) {
       else if (e.key === "Escape") {
         setPending(null);
         setAreaTool(false);
+        setStickyUiState(NO_STICKY);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -529,10 +692,12 @@ export function PdfReader({ db, doc, url, initial, onUrlExpired }: Props) {
       }}
       hits={hits}
       searching={searching}
+      stickies={<StickyPanel load={stickyLoad} onOpen={openSticky} onAdd={addSticky} />}
     />
   );
 
   return (
+    <StickyContext value={stickyContext}>
     <div ref={rootRef} className="fixed inset-0 z-40 flex flex-col bg-[#eef1f5] text-ink">
       {/* Top bar */}
       <header className="flex shrink-0 flex-col border-b border-line bg-surface pt-[env(safe-area-inset-top)]">
@@ -579,6 +744,31 @@ export function PdfReader({ db, doc, url, initial, onUrlExpired }: Props) {
           <ToolButton label="Next page" onClick={() => goTo(page + 1)} disabled={page >= numPages}>
             <ChevronRight className="size-4.5" aria-hidden />
           </ToolButton>
+          {stickiesHere.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setPanel("stickies")}
+              className="flex h-7 shrink-0 items-center gap-1 rounded-full bg-[#fef9c3] px-2 text-xs text-ink tabular-nums hover:bg-[#fdf3a0]"
+              aria-label={`${stickiesHere.length} sticky note${stickiesHere.length > 1 ? "s" : ""} on this page. Show the list.`}
+              title="Sticky notes on this page"
+            >
+              <StickyNote className="size-3.5" aria-hidden /> {stickiesHere.length}
+            </button>
+          )}
+          <Divider />
+          <ToolButton label="Add sticky note" onClick={addSticky}>
+            <StickyNotePlus className="size-4.5" aria-hidden />
+          </ToolButton>
+          <ToolButton
+            label={stickyHidden ? "Show sticky notes" : "Hide sticky notes"}
+            pressed={stickyHidden}
+            onClick={() => {
+              setStickyHidden(stickyHidden ? null : "1");
+              setStickyUi(NO_STICKY);
+            }}
+          >
+            {stickyHidden ? <EyeOff className="size-4.5" aria-hidden /> : <Eye className="size-4.5" aria-hidden />}
+          </ToolButton>
           <Divider />
           <ToolButton label="Zoom out" onClick={() => zoomBy(-1)}>
             <ZoomOut className="size-4.5" aria-hidden />
@@ -594,7 +784,7 @@ export function PdfReader({ db, doc, url, initial, onUrlExpired }: Props) {
             <MoveVertical className="size-4.5" aria-hidden />
           </ToolButton>
           <Divider />
-          <ToolButton label="Area highlight (for diagrams and image-only pages)" pressed={areaTool} onClick={() => setAreaTool(!areaTool)}>
+          <ToolButton label="Area highlight (for diagrams and image-only pages)" pressed={areaTool} onClick={() => { setAreaTool(!areaTool); setStickyUi(NO_STICKY); }}>
             <SquareDashedMousePointer className="size-4.5" aria-hidden />
           </ToolButton>
           <ToolButton label="Page note" onClick={() => { setPageNoteText(""); setPageNoteOpen(true); }}>
@@ -639,6 +829,12 @@ export function PdfReader({ db, doc, url, initial, onUrlExpired }: Props) {
         </p>
       )}
       {areaTool && <p className="border-b border-line bg-surface px-3 py-1.5 text-xs text-blue">Drag a box on the page to highlight an area. Press Esc to cancel.</p>}
+      {stickyUi.placing && (
+        <p className="flex items-center gap-2 border-b border-line bg-surface px-3 py-1.5 text-xs text-blue" role="status">
+          <span className="flex-1">Click or tap the page where the note&apos;s top-left corner should go.</span>
+          <button type="button" className="rounded px-2 py-1 underline" onClick={() => setStickyUi({ placing: null })}>Cancel</button>
+        </p>
+      )}
 
       <Document
         file={file}
@@ -660,7 +856,14 @@ export function PdfReader({ db, doc, url, initial, onUrlExpired }: Props) {
         loading={null}
         error={null}
       >
-        <div ref={attachScroll} onScroll={onScroll} className="relative min-w-0 flex-1 overflow-auto overscroll-contain px-4 py-4" style={{ WebkitOverflowScrolling: "touch" }}>
+        <div
+          ref={attachScroll}
+          onScroll={onScroll}
+          onPointerDown={startPageDrag}
+          onClick={(e) => {
+            if (!(e.target as HTMLElement).closest("[data-sticky]") && (stickyUi.active || stickyUi.editing)) setStickyUi(NO_STICKY);
+          }}
+          className="relative min-w-0 flex-1 overflow-auto overscroll-contain px-4 py-4" style={{ WebkitOverflowScrolling: "touch" }}>
           {loadError ? (
             <div className="mx-auto mt-10 max-w-md rounded-[var(--radius-card)] border border-line bg-surface p-5 text-sm" role="alert">
               <p className="font-medium text-ink">The document couldn&apos;t be opened.</p>
@@ -696,7 +899,7 @@ export function PdfReader({ db, doc, url, initial, onUrlExpired }: Props) {
         {panelEl && (
           <>
             <div className="fixed inset-0 z-40 bg-ink/20 lg:hidden" onClick={() => setPanel(null)} aria-hidden />
-            <div className="fixed inset-y-0 right-0 z-50 w-[min(22rem,90vw)] border-l border-line shadow-[var(--shadow-pop)] lg:static lg:z-auto lg:w-80 lg:shadow-none">
+            <div className="fixed inset-y-0 right-0 z-50 w-[min(22rem,90vw)] border-l border-line shadow-[var(--shadow-pop)] lg:static lg:z-auto lg:w-88 lg:shadow-none">
               {panelEl}
             </div>
           </>
@@ -713,6 +916,17 @@ export function PdfReader({ db, doc, url, initial, onUrlExpired }: Props) {
           onCancel={() => setPending(null)}
         />
       )}
+
+      {stickySheet && stickyUi.editing && <StickySheet />}
+      <DeleteStickyDialog entry={stickies.get(deletingSticky)} onClose={() => setDeletingSticky(null)} onDelete={() => deletingSticky && void deleteSticky(deletingSticky)} />
+      <ConnectStickyDialog
+        entry={stickies.get(connectingSticky)}
+        onClose={() => setConnectingSticky(null)}
+        onConnected={(title) => {
+          setConnectingSticky(null);
+          setNotice(`Connected to “${title}”.`);
+        }}
+      />
 
       {notice && (
         <div className="fixed inset-x-0 bottom-[max(1rem,env(safe-area-inset-bottom))] z-50 mx-auto flex w-fit max-w-[92vw] items-center gap-3 rounded-full bg-ink px-4 py-2 text-sm text-white shadow" role="status">
@@ -745,6 +959,7 @@ export function PdfReader({ db, doc, url, initial, onUrlExpired }: Props) {
         </form>
       </Dialog>
     </div>
+    </StickyContext>
   );
 }
 

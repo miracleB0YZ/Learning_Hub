@@ -7,6 +7,7 @@ import type { NormalizedRect } from "@/lib/reader/anchors";
 import { rectFromPoints } from "@/lib/reader/anchors";
 import { markMatches } from "@/lib/reader/text-search";
 import { type Annotation, HIGHLIGHT_COLORS } from "@/lib/services/annotations";
+import { StickyLayer } from "./sticky-layer";
 
 const TINT: Record<string, string> = Object.fromEntries(HIGHLIGHT_COLORS.map((c) => [c.id, c.swatch]));
 
@@ -122,6 +123,8 @@ export const ReaderPage = memo(function ReaderPage(props: ReaderPageProps) {
           <ImageOff className="size-3" aria-hidden /> Image-only page
         </span>
       )}
+
+      {render && <StickyLayer page={page} width={width} height={height} passive={areaTool} />}
 
       {areaTool && (
         <div

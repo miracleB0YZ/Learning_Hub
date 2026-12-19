@@ -16,10 +16,13 @@ export interface Note {
   updated_at: string;
 }
 
-export type NoteSummary = Pick<Note, "id" | "title" | "subject_id" | "tags" | "is_bookmarked" | "document_id" | "page" | "updated_at" | "created_at">;
+export type NoteSummary = Pick<Note, "id" | "title" | "subject_id" | "tags" | "is_bookmarked" | "document_id" | "page" | "updated_at" | "created_at"> & {
+  /** The highlight, comment or sticky note in the Reader this note belongs to. */
+  annotations: { kind: string; color: string } | null;
+};
 
 const COLS = "id, subject_id, title, content, format, tags, is_bookmarked, document_id, page, annotation_id, created_at, updated_at";
-const SUMMARY = "id, title, subject_id, tags, is_bookmarked, document_id, page, updated_at, created_at";
+const SUMMARY = "id, title, subject_id, tags, is_bookmarked, document_id, page, updated_at, created_at, annotations(kind, color)";
 
 export interface NoteQuery {
   search?: string;
@@ -62,13 +65,17 @@ export interface NoteInput {
   annotation_id?: string | null;
 }
 
-function validate(n: NoteInput) {
-  const title = n.title.normalize("NFC").trim().replace(/\s+/g, " ");
+export function cleanTitle(raw: string): string {
+  const title = raw.normalize("NFC").trim().replace(/\s+/g, " ");
   if (!title) throw new Error("Give the note a title.");
   if ([...title].length > 200) throw new Error("Keep the title under 200 characters.");
   if (/[\[\]|]/.test(title)) throw new Error("Titles can't contain [ ] or |, because they are used for links.");
+  return title;
+}
+
+function validate(n: NoteInput) {
   return {
-    title,
+    title: cleanTitle(n.title),
     content: n.content.normalize("NFC"),
     subject_id: n.subject_id ?? null,
     tags: cleanTags(n.tags ?? []),
@@ -117,15 +124,20 @@ export async function updateNote(db: Db, id: string, input: NoteInput, expectedU
   const v = validate(input);
   const note = must(await db.from("notes").update(v).eq("id", id).select(COLS).single()) as Note;
   await syncLinks(db, id, note.content);
+  await followRename(db, before.title, note);
+  return note;
+}
 
-  // Renamed: rewrite [[Old title]] in every note that links here.
-  if (normalizeTitle(before.title) !== normalizeTitle(note.title) || before.title !== note.title) {
+/** Renamed: rewrite [[Old title]] in every note that links here. */
+async function followRename(db: Db, oldTitle: string, note: { id: string; title: string }) {
+  const id = note.id;
+  if (oldTitle !== note.title) {
     const sources = must(await db.from("note_links").select("source_note_id").eq("target_note_id", id)) as { source_note_id: string }[];
     for (const sid of new Set(sources.map((s) => s.source_note_id))) {
       if (sid === id) continue;
       const src = await getNote(db, sid);
       if (!src) continue;
-      const rewritten = renameLinks(src.content, before.title, note.title);
+      const rewritten = renameLinks(src.content, oldTitle, note.title);
       if (rewritten !== src.content) {
         must(await db.from("notes").update({ content: rewritten }).eq("id", sid).select("id").single());
         await syncLinks(db, sid, rewritten);
@@ -133,7 +145,34 @@ export async function updateNote(db: Db, id: string, input: NoteInput, expectedU
     }
     await resolveDanglingLinks(db, note);
   }
-  return note;
+}
+
+export type NoteText = Pick<Note, "id" | "title" | "content" | "updated_at">;
+
+/**
+ * Saves only a note's title and text, and only over the version it was based
+ * on. If the stored note is newer, nothing is written and it is returned as
+ * the conflict (null when the note is gone).
+ */
+export async function saveNoteText(
+  db: Db,
+  id: string,
+  next: { title: string; content: string },
+  base: { title: string; content: string; updated_at: string },
+): Promise<{ saved: NoteText } | { conflict: NoteText | null }> {
+  const v = { title: cleanTitle(next.title), content: next.content.normalize("NFC") };
+  const cols = "id, title, content, updated_at";
+  const rows = must(await db.from("notes").update(v).eq("id", id).eq("updated_at", base.updated_at).select(cols)) as NoteText[];
+  let note = rows[0];
+  if (!note) {
+    const stored = must(await db.from("notes").select(cols).eq("id", id).maybeSingle()) as NoteText | null;
+    // The same text is already there when an earlier answer was lost; only its links may be missing.
+    if (!stored || stored.title !== v.title || stored.content !== v.content) return { conflict: stored };
+    note = stored;
+  }
+  if (linkTargets(base.content).length || linkTargets(note.content).length) await syncLinks(db, id, note.content);
+  await followRename(db, base.title, note);
+  return { saved: note };
 }
 
 export async function setNoteBookmarked(db: Db, id: string, value: boolean): Promise<void> {

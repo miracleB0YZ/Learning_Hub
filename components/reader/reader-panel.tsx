@@ -1,15 +1,15 @@
 "use client";
 
-import { Bookmark as BookmarkIcon, BookOpenText, Highlighter, Layers, NotebookPen, Pencil, Search, Trash2, X } from "lucide-react";
+import { Bookmark as BookmarkIcon, BookOpenText, Highlighter, Layers, NotebookPen, Pencil, Search, StickyNote, Trash2, X } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Outline } from "react-pdf";
 import { Button } from "@/components/ui/button";
 import { TextArea, TextInput } from "@/components/ui/fields";
 import type { SearchHit } from "@/lib/reader/text-search";
 import { type Annotation, type Bookmark, HIGHLIGHT_COLORS, type HighlightColor } from "@/lib/services/annotations";
 
-export type PanelTab = "contents" | "bookmarks" | "highlights" | "search";
+export type PanelTab = "contents" | "bookmarks" | "highlights" | "stickies" | "search";
 
 /** A comment that has been typed but not saved yet. */
 export interface CommentDraft {
@@ -21,6 +21,7 @@ const TABS: { id: PanelTab; label: string; icon: typeof Layers }[] = [
   { id: "contents", label: "Contents", icon: Layers },
   { id: "bookmarks", label: "Bookmarks", icon: BookmarkIcon },
   { id: "highlights", label: "Notes", icon: Highlighter },
+  { id: "stickies", label: "Stickies", icon: StickyNote },
   { id: "search", label: "Search", icon: Search },
 ];
 
@@ -45,6 +46,7 @@ interface Props {
   onQuery: (q: string) => void;
   hits: SearchHit[];
   searching: { done: number; total: number } | null;
+  stickies: ReactNode;
 }
 
 export function ReaderPanel(p: Props) {
@@ -76,6 +78,7 @@ export function ReaderPanel(p: Props) {
         {p.tab === "contents" && <Contents goTo={p.goTo} />}
         {p.tab === "bookmarks" && <Bookmarks {...p} />}
         {p.tab === "highlights" && <Annotations {...p} />}
+        {p.tab === "stickies" && p.stickies}
         {p.tab === "search" && <SearchTab {...p} />}
       </div>
     </aside>

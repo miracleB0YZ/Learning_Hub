@@ -49,6 +49,22 @@
 - Area highlights and page notes don't depend on text, so they work on
   scanned pages.
 
+## Sticky notes
+- A sticky note is an ordinary `notes` row (text, title, links, search) plus
+  an `annotations` row of kind `sticky_note` (page, colour, box, minimized),
+  joined by `notes.annotation_id`. Making it standalone deletes only the
+  annotation; deleting the note deletes both (trigger).
+- The box is stored as fractions of the page **as displayed**. Cards have a
+  minimum readable size on screen and are pushed inside the page when shown;
+  that never changes what is stored.
+- An untitled note gets a unique stored title; `annotations.auto_title` keeps
+  it, so "untitled" means the two are equal.
+- Text is saved over the version it was based on, never over a newer one.
+  "Saved" is shown only after the server confirmed. Until then a draft stays
+  in this browser's storage.
+- Sharing a page creates no graph relationship. Only `[[links]]` and
+  "Connect to…" do.
+
 ## Notes and links
 - Links are written as `[[Title]]` but stored in `note_links` with the target
   **note id**. Renaming a note rewrites `[[Old]]` in every note that links to
