@@ -13,6 +13,7 @@ import {
   Eye,
   EyeOff,
   Maximize,
+  Menu,
   Minimize,
   MoveHorizontal,
   MoveVertical,
@@ -29,6 +30,7 @@ import Link from "next/link";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Document } from "react-pdf";
+import { useOpenNavigation } from "@/components/layout/open-navigation";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { TextArea } from "@/components/ui/fields";
@@ -39,6 +41,7 @@ import { PDF_OPTIONS } from "@/lib/pdf/pdfjs";
 import type { NormalizedRect } from "@/lib/reader/anchors";
 import { type FitMode, isNewerElsewhere, locate, nextZoom, pageWidth, scrollTopFor } from "@/lib/reader/position";
 import { type PageSelection, readSelection } from "@/lib/reader/selection";
+import { dropLinkedPage } from "@/lib/reader/session";
 import { newRect } from "@/lib/reader/sticky";
 import { type SearchHit, searchPages } from "@/lib/reader/text-search";
 import {
@@ -253,6 +256,7 @@ export function PdfReader({ db, doc, url, initial, openNoteId, onUrlExpired }: P
         if (stored.device_id === myDevice && Date.parse(stored.client_updated_at) === at.getTime()) {
           lastSavedAt.current = at;
           setSaveState("saved");
+          dropLinkedPage(doc.id);
         } else {
           // Another device saved a newer position; ours was not applied.
           setSaveState("idle");
@@ -283,8 +287,13 @@ export function PdfReader({ db, doc, url, initial, openNoteId, onUrlExpired }: P
     }
   }, [pageBoxes, page, save]);
 
-  // Save zoom/fit changes too.
+  // Save zoom/fit changes too. Effects also run again when the hidden page is
+  // shown: nothing changed then, and saving could undo newer progress from another device.
+  const savedView = useRef(`${fitMode}:${zoom}`);
   useEffect(() => {
+    const view = `${fitMode}:${zoom}`;
+    if (view === savedView.current) return;
+    savedView.current = view;
     if (restored.current) save.call(position.current);
   }, [fitMode, zoom, save]);
 
@@ -305,6 +314,7 @@ export function PdfReader({ db, doc, url, initial, openNoteId, onUrlExpired }: P
     document.addEventListener("visibilitychange", onHide);
     document.addEventListener("visibilitychange", onShow);
     window.addEventListener("pagehide", save.flush);
+    if (restored.current) void onShow(); // returning to a book that stayed open
     return () => {
       document.removeEventListener("visibilitychange", onHide);
       document.removeEventListener("visibilitychange", onShow);
@@ -398,16 +408,22 @@ export function PdfReader({ db, doc, url, initial, openNoteId, onUrlExpired }: P
     commentDraft.current = d;
   }, []);
   const exitReader = useExitReader(doc.id);
-  const onExit = () =>
-    exitReader(() => {
-      // Both saves start now and finish in the background; leaving doesn't wait for them.
-      save.flush();
-      void stickies.flushAll();
-      setStickyUiState(NO_STICKY); // the page stays mounted while hidden; do not come back mid-edit
-      const draft = commentDraft.current;
-      if (draft) void onUpdateAnnotation(draft.annotation, { note: draft.note });
-      if (document.fullscreenElement) void document.exitFullscreen();
-    });
+  const saveBeforeLeaving = () => {
+    // The saves start now and finish in the background; leaving doesn't wait for them.
+    save.flush();
+    void stickies.flushAll();
+    setStickyUiState(NO_STICKY); // the page stays mounted while hidden; do not come back mid-edit
+    const draft = commentDraft.current;
+    if (draft) void onUpdateAnnotation(draft.annotation, { note: draft.note });
+    if (document.fullscreenElement) void document.exitFullscreen();
+  };
+  const onExit = () => exitReader(saveBeforeLeaving);
+  // Going elsewhere from the menu keeps this book open; only Exit closes it.
+  const openNavigation = useOpenNavigation();
+  const onMenu = () => {
+    saveBeforeLeaving();
+    openNavigation();
+  };
 
   // ---------- sticky notes ----------
   const { store: stickies, load: stickyLoad } = useStickyStore(db, doc.id);
@@ -705,6 +721,9 @@ export function PdfReader({ db, doc, url, initial, openNoteId, onUrlExpired }: P
           <ToolButton label="Exit reader" onClick={onExit}>
             <ArrowLeft className="size-5" aria-hidden />
           </ToolButton>
+          <ToolButton label="Menu (keeps this book open)" onClick={onMenu}>
+            <Menu className="size-5" aria-hidden />
+          </ToolButton>
           <h1 className="min-w-0 flex-1 truncate text-sm font-semibold text-navy" title={doc.title}>{doc.title}</h1>
           <span className="hidden text-xs text-muted sm:inline" role="status" aria-live="polite">
             {saveState === "saving" ? "Saving position…" : saveState === "saved" ? "Position saved" : saveState === "error" ? "Position not saved (offline?)" : ""}
@@ -845,6 +864,7 @@ export function PdfReader({ db, doc, url, initial, openNoteId, onUrlExpired }: P
         className="flex min-h-0 flex-1"
         onLoadSuccess={async (pdf) => {
           pdfRef.current = pdf;
+          setLoadError(null); // an expired link was replaced
           const first = await pdf.getPage(1);
           const v = first.getViewport({ scale: 1 });
           setNatural({ width: (v.width * 4) / 3, height: (v.height * 4) / 3 });

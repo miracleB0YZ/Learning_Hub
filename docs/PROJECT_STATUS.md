@@ -15,11 +15,11 @@ production Supabase project, and no real documents were used.
 
 | Area | Status | Notes |
 |---|---|---|
-| App shell, navigation, responsive layout | COMPLETE | Sidebar, drawer, phone bottom bar, global search entry (Ctrl K). |
+| App shell, navigation, responsive layout | COMPLETE | Sidebar, drawer, phone bottom bar, global search entry (Ctrl K). Review Center and Learning Progress are in the collapsible Study Tools section. |
 | Single-owner authentication | COMPLETE (code) / BLOCKED (production settings) | Sign in, password reset, sign out. Database trigger refuses a second account. Production still allows public sign-ups until the dashboard setting is turned off. |
 | Subjects and learning areas | COMPLETE | Dynamic subjects, starter subjects created once, subject workspaces show real documents, notes, formulas, vocabulary, cards and counts. |
 | My Library | COMPLETE | Private upload with progress, PDF-only and 50 MB checks, header check, SHA-256 duplicate warning, per-page text detection, subjects, tags, collections, search, sort, delete with confirmation. |
-| Study Reader | COMPLETE | Progressive page rendering, page jump, prev/next, zoom, fit width/page, full screen, outline, in-document search with highlighted matches, resume position across devices with a "newer position on another device" prompt, scanned/image-only page notices, `?page=` deep links. |
+| Study Reader | COMPLETE | Progressive page rendering, page jump, prev/next, zoom, fit width/page, full screen, outline, in-document search with highlighted matches, resume position across devices with a "newer position on another device" prompt, scanned/image-only page notices, `?page=` deep links. Continue Reading and Recently Read on the landing page; the open book is kept while using other pages. |
 | Highlights and annotations | COMPLETE | Text highlights in 4 colours with comments; area highlights for diagrams and scanned pages; page notes; bookmarks; "linked note" and "flashcard" from a highlight. Highlights can't span two pages (the reader says so). |
 | Sticky notes on PDF pages | COMPLETE | Several per page, five colours, Markdown, maths and checklists, drag, resize, minimize, show/hide, a manager panel, autosave with drafts kept on the device. Each one is also a note in My Notes. |
 | My Notes | COMPLETE | Markdown, KaTeX maths, Thai/Japanese/Chinese text, `[[wiki links]]` with autocomplete, backlinks, broken links shown and clickable to create, links survive renames, tags, stars, source document and page, stale-edit protection. |
@@ -88,6 +88,7 @@ production Supabase project, and no real documents were used.
 - ts-fsrs counts elapsed days by UTC date, so in Bangkok its day changes at
   07:00. The app's own days follow the configured time zone.
 
+- Books have no cover images, so Continue Reading shows a plain PDF tile.
 - A highlight can't cross a page boundary.
 - Search inside a PDF needs a text layer; scanned pages are skipped (no OCR).
 - The signed link to a PDF lasts 6 hours; after that the reader shows "Try again".

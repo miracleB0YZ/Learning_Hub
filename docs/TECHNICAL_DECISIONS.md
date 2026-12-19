@@ -41,6 +41,18 @@
   offers "Go to page N / Stay here". Saves are debounced (1.2 s) and flushed
   when the tab is hidden or closed.
 
+## Open book, last read and recently read
+- **Open book** (`lib/reader/session.ts`): the book open in this tab, in
+  `sessionStorage`. The Study Reader menu item leads to it. It survives a
+  refresh; Exit, deleting the book or closing the tab ends it. Other tabs and
+  devices can't change it.
+- **Last read and Recently Read** (`recentReading`): documents by
+  `last_accessed_at`, newest first, with their `reading_progress` row. The
+  first is Continue Reading, the next five are Recently Read.
+- Opening a book updates only `last_accessed_at` (`markOpened`). Saving the
+  position again on opening could undo a page another device saved meanwhile.
+- `/reader` itself never opens a PDF, so browser Back always works there.
+
 ## Annotations
 - Highlights store the selected text, 32 characters before and after, the
   character offsets in the page's text layer, and rectangles as **fractions of

@@ -162,7 +162,7 @@ describe("library", () => {
 
     test("continue reading lists the document and updates last access", async () => {
       const recent = await reading.recentReading(db);
-      assert.ok(recent.some((r) => r.document.id === doc.id && r.progress.page === 45));
+      assert.ok(recent.some((r) => r.document.id === doc.id && r.progress?.page === 45));
       const d = await documents.getDocument(db, doc.id);
       assert.ok(d?.last_accessed_at);
     });

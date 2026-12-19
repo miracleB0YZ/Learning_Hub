@@ -15,6 +15,7 @@ import { useAsync } from "@/lib/hooks/use-async";
 import { useDb } from "@/lib/hooks/use-db";
 import { formatBytes } from "@/lib/library/pdf-validate";
 import { describeCapabilities } from "@/lib/pdf/capabilities";
+import { endReaderSession } from "@/lib/reader/session";
 import {
   deleteDocument,
   documentCollectionIds,
@@ -244,6 +245,7 @@ export function DocumentDetail({ documentId }: { documentId: string }) {
                 setDeleteError(null);
                 try {
                   await deleteDocument(db, d);
+                  endReaderSession(d.id);
                   router.replace("/library");
                 } catch (e) {
                   setDeleteError(e instanceof Error ? e.message : "Could not delete.");

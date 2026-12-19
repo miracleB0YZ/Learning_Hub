@@ -32,6 +32,12 @@ export function scrollTopFor(box: PageBox, offset: number, viewportHeight: numbe
   return Math.max(0, box.top + box.height * offset - viewportHeight / 3);
 }
 
+/** How far through the book a page is, or null when either number is unknown. */
+export function readingPercent(page: number | null | undefined, pageCount: number | null): number | null {
+  if (!page || !pageCount) return null;
+  return Math.min(100, Math.round((page / pageCount) * 100));
+}
+
 export interface SavedPosition {
   page: number;
   device_id: string | null;
