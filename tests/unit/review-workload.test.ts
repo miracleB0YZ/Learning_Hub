@@ -6,7 +6,7 @@ import { newStoredCard, recallEstimator, reviewCard } from "../../lib/review/sch
 import { DEFAULT_CONFIG, selectCards, type SelectContext, type StudyConfig } from "../../lib/review/select.ts";
 import { advance, nextCard, remainingItems, splitQueue } from "../../lib/review/session.ts";
 import { DEFAULT_SETTINGS, parseSettings, type ReviewSettings } from "../../lib/review/settings.ts";
-import { backlogBuckets, cardsOnDay, estimateTime, forecast, formatDuration, groupCounts, NO_FILTER, planDay, type ReviewCard, type ReviewEvent } from "../../lib/review/workload.ts";
+import { backlogBuckets, cardsOnDay, estimateTime, forecast, forecastBySubject, formatDuration, groupCounts, NO_FILTER, planDay, type ReviewCard, type ReviewEvent } from "../../lib/review/workload.ts";
 
 const TZ = "Asia/Bangkok"; // UTC+7
 const NOW = new Date("2026-12-19T03:00:00Z"); // 10:00 in Bangkok
@@ -124,6 +124,63 @@ describe("forecast", () => {
     const before = JSON.stringify(cards);
     forecast(cards, T, 30, plan, settings(), 10);
     backlogBuckets(cards, T);
+    assert.equal(JSON.stringify(cards), before);
+  });
+});
+
+describe("forecast by subject", () => {
+  const cards = [
+    card({ subjectId: "math", due: local(-3) }), card({ subjectId: "math", due: local(0, "23:59") }), card({ subjectId: "math", due: local(1, "00:00") }), card({ subjectId: "math", due: local(10) }),
+    card({ subjectId: "ja", due: local(1) }), card({ subjectId: "ja", due: local(1, "23:59") }), card({ subjectId: "ja", due: local(25) }),
+    card({ subjectId: "far", due: local(40) }), fresh({ subjectId: "new" }), card({ subjectId: null, due: local(2) }),
+  ];
+  const run = (days: number, list = cards, events: ReviewEvent[] = []) => new Map(forecastBySubject(list, events, T, days, settings()).map((f) => [f.subjectId, f]));
+
+  test("every subject with cards has its own forecast, holding only its cards", () => {
+    const f = run(7);
+    assert.deepEqual([...f.keys()], ["math", "ja", "far", "new", null]);
+    assert.deepEqual(f.get("math")!.rows.map((r) => r.due + r.overdue), [2, 1, 0, 0, 0, 0, 0]);
+    assert.deepEqual(f.get("ja")!.rows.map((r) => r.due + r.overdue), [0, 2, 0, 0, 0, 0, 0]);
+    assert.equal(f.get("math")!.overdue, 1);
+    assert.deepEqual([f.get("far")!.total, f.get("new")!.total, f.get("new")!.newCards], [0, 0, 1]);
+  });
+
+  test("7, 14 and 30 days change every subject, and no card is counted twice", () => {
+    for (const [days, math, ja] of [[7, 3, 2], [14, 4, 2], [30, 4, 3]]) {
+      const f = run(days);
+      assert.deepEqual([f.get("math")!.total, f.get("ja")!.total], [math, ja]);
+      for (const x of f.values()) {
+        assert.equal(x.rows.length, days);
+        assert.equal(x.rows[days - 1].backlog, x.total);
+      }
+      const all = forecast(cards, T, days, planDay(cards, [], settings(), T), settings(), 10);
+      all.forEach((r, i) => assert.equal([...f.values()].reduce((n, x) => n + x.rows[i].due + x.rows[i].overdue, 0), r.due + r.overdue));
+    }
+  });
+
+  test("a new subject appears with its first card", () => {
+    assert.equal(run(7).has("chem"), false);
+    assert.equal(run(7, [...cards, card({ subjectId: "chem", due: local(3) })]).get("chem")!.rows[3].due, 1);
+  });
+
+  test("days follow the configured time zone", () => {
+    const utc = todayIn("UTC", NOW);
+    const [f] = forecastBySubject([card({ due: "2026-12-19T18:00:00Z" })], [], utc, 7, settings({ timezone: "UTC" }));
+    assert.equal(f.rows[0].due, 1);
+    assert.equal(run(7, [card({ due: "2026-12-19T18:00:00Z" })]).get("s1")!.rows[1].due, 1);
+  });
+
+  test("study time uses the subject's own timed answers, or is left out", () => {
+    const events = cards.slice(0, 4).flatMap((c) => [1, 2, 3].map((d) => event(c.id, local(-d), { durationMs: 20_000 })));
+    const f = run(7, cards, [...events, event(null, local(-1)), event(cards[4].id, local(-1))]);
+    assert.equal(f.get("math")!.time!.secondsPerCard, 20);
+    assert.equal(f.get("math")!.rows[0].seconds, 40);
+    assert.equal(f.get("ja")!.time, null);
+  });
+
+  test("leaves cards untouched", () => {
+    const before = JSON.stringify(cards);
+    run(30);
     assert.equal(JSON.stringify(cards), before);
   });
 });

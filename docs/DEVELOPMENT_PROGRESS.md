@@ -9,6 +9,12 @@
 | Migration `20261219200000_anki_import.sql` | BLOCKED: **not applied to production**, needs the owner's approval | `npm run test:db` covers access rules, batches, updates and undo. |
 | Wizard, media on cards, nested decks, tags | COMPLETE | Browser at desktop size and 375×812 (emulated): import, study with sound and pictures, re-import, failure, undo. Not tested on real devices. |
 
+## 2026-12-19: Forecast charts by subject
+
+| Task | Status | Verified by |
+|---|---|---|
+| One forecast chart per subject, shared 7/14/30-day selector | COMPLETE | `npm run test:unit`, `npm run test:services`; browser at 1280 and 390 px wide with synthetic data, chart totals compared with the database. Not tested on real devices. |
+
 ## 2026-12-19: simpler sidebar and Continue Reading in the Study Reader
 
 | Task | Status | Verified by |

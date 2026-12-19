@@ -95,6 +95,9 @@
   reply returns the stored result instead of logging a second review.
 - **Workload figures are computed on read** (`lib/review/`), never stored. The
   forecast only reads due dates and can't change a card.
+- **Forecast charts are one per subject, each with its own scale.** The list comes
+  from the cards, never from code. A card counts under its own subject, or else
+  its deck's, so subject totals add up to the overall total.
 - **A day is midnight to midnight in the configured time zone** (default
   Asia/Bangkok). Overdue means due before today; new cards are never "due".
 - **Limits hide cards, they never reschedule them.** A card already answered
