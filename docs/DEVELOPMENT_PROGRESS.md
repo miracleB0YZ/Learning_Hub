@@ -4,7 +4,7 @@
 
 | Task | Status | Verified by |
 |---|---|---|
-| One forecast chart per subject, shared 7/14/30-day selector | COMPLETE, not deployed | `npm run test:unit`, `npm run test:services`; browser at 1280 and 390 px wide with synthetic data, chart totals compared with the database. Not tested on real devices. |
+| One forecast chart per subject, shared 7/14/30-day selector | COMPLETE | `npm run test:unit`, `npm run test:services`; browser at 1280 and 390 px wide with synthetic data, chart totals compared with the database. Not tested on real devices. |
 
 ## 2026-12-19: sticky notes in the Study Reader
 
