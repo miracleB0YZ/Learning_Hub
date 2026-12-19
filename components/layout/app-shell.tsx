@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { type ReactNode, Suspense, useEffect, useState } from "react";
 import { AccountMenu } from "@/components/auth/account-menu";
+import { ReaderOriginTracker } from "@/components/reader/reader-origin";
 import { AREA_NAV, isActive, MAIN_NAV, type NavItem } from "@/lib/navigation";
 
 /** Search box entry in the sidebar; Ctrl/Cmd+K opens search from anywhere. */
@@ -167,6 +168,9 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="min-h-dvh">
+      <Suspense fallback={null}>
+        <ReaderOriginTracker />
+      </Suspense>
       {/* Desktop sidebar */}
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-line bg-surface lg:flex">
         <div className="flex h-16 items-center border-b border-line px-3">
