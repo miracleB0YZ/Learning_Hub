@@ -4,10 +4,10 @@ import { useMemo, useState } from "react";
 import { Section } from "@/components/ui/section";
 import { type ReviewData, useReviewData } from "@/lib/hooks/use-review-data";
 import { addDays, dayLabel } from "@/lib/review/day";
-import { cardsOnDay, countBy, type Filter, forecast, formatDuration, matchesFilter, NO_FILTER, planDay } from "@/lib/review/workload";
-import { BarChart } from "./bar-chart";
+import { cardsOnDay, countBy, type Filter, forecast, forecastBySubject, formatDuration, matchesFilter, NO_FILTER, planDay } from "@/lib/review/workload";
 import { FilterBar, useNames } from "./filters";
 import { DataTable, ReviewShell, Stat } from "./review-shell";
+import { SubjectForecastCharts } from "./subject-forecast-charts";
 
 export function ForecastView() {
   const data = useReviewData();
@@ -25,20 +25,20 @@ function Forecast({ data }: { data: ReviewData }) {
   const [filter, setFilter] = useState<Filter>(NO_FILTER);
   const [scenario, setScenario] = useState<"scheduled" | "backlog">("scheduled");
   const [picked, setPicked] = useState<string | null>(null);
-  const { rows, cards } = useMemo(() => {
+  const { rows, cards, subjects } = useMemo(() => {
     const cards = data.cards.filter((c) => matchesFilter(c, filter));
     const plan = planDay(data.cards, data.events, settings, today, filter);
-    return { cards, rows: forecast(cards, today, days, plan, settings, time.secondsPerCard) };
+    return { cards, rows: forecast(cards, today, days, plan, settings, time.secondsPerCard), subjects: forecastBySubject(cards, data.events, today, days, settings) };
   }, [data, filter, days, settings, today, time]);
 
   const name = (day: string) => (day === today.key ? "Today" : day === addDays(today.key, 1) ? "Tomorrow" : dayLabel(day));
-  const bars = (pick: (r: (typeof rows)[number]) => number) => rows.map((r) => ({ key: r.day, label: name(r.day), value: pick(r) }));
   const tomorrow = rows[1];
   const day = rows.find((r) => r.day === picked) ?? tomorrow;
   const dayCards = cardsOnDay(cards, today, day.day);
   const scheduled = scenario === "scheduled";
-  const last = rows[rows.length - 1];
   const total = rows.reduce((n, r) => n + r.due + r.overdue, 0);
+  // Each subject at its own pace where that is known, so this agrees with the charts.
+  const totalSeconds = subjects.reduce((n, s) => n + s.total * (s.time ?? time).secondsPerCard, 0);
   const tab = (on: boolean) =>
     `h-9 rounded-[var(--radius-control)] border px-3 text-sm pointer-coarse:h-11 ${on ? "border-blue bg-blue-soft font-medium text-navy" : "border-line bg-surface text-muted hover:text-ink"}`;
 
@@ -50,11 +50,11 @@ function Forecast({ data }: { data: ReviewData }) {
           <Stat label="Reviews estimated tomorrow" value={tomorrow.due} tone="blue" hint={`About ${formatDuration(tomorrow.seconds)} with new cards`} />
           <Stat label="Waiting tomorrow if you skip today" value={tomorrow.backlog} hint="Overdue, today's and tomorrow's cards" />
           <Stat label="Overdue now" value={rows[0].overdue} tone={rows[0].overdue ? "danger" : "navy"} />
-          <Stat label={`Scheduled in ${days} days`} value={total} hint="Overdue cards included" />
+          <Stat label={`Total in ${days} days`} value={total} hint={time.source === "history" ? `About ${formatDuration(totalSeconds)}, overdue included` : "Overdue cards included"} />
         </div>
       </div>
 
-      <Section title="Upcoming workload">
+      <Section title="Future review forecast by subject">
         <div className="mb-5 flex flex-wrap justify-between gap-3">
           <div className="flex flex-wrap gap-2" role="group" aria-label="Scenario">
             <button type="button" aria-pressed={scheduled} className={tab(scheduled)} onClick={() => setScenario("scheduled")}>Scheduled each day</button>
@@ -71,25 +71,11 @@ function Forecast({ data }: { data: ReviewData }) {
             ? "Cards that become due on each day, assuming you finish every day's cards. Reviews created by those answers are not included."
             : "Hypothetical: how many cards would be waiting by each day if you studied nothing from now on. Starts with the cards already overdue."}
         </p>
-        <div className="grid gap-6 lg:grid-cols-2">
-          {scheduled ? (
-            <BarChart title="Due cards per day" bars={bars((r) => r.due + r.overdue)} summary={`${total} in ${days} days`} selected={day.day} onSelect={setPicked} />
-          ) : (
-            <BarChart title="Cards waiting (hypothetical)" bars={bars((r) => r.backlog)} summary={`${last.backlog} by ${name(last.day)}`} selected={day.day} onSelect={setPicked} />
-          )}
-          <BarChart
-            title={scheduled ? "Estimated study time per day" : "Estimated time to clear it"}
-            bars={bars((r) => (scheduled ? r.seconds : r.backlogSeconds))}
-            format={formatDuration}
-            summary={scheduled ? "Due and planned new cards" : "All waiting cards"}
-            selected={day.day}
-            onSelect={setPicked}
-          />
-        </div>
+        <SubjectForecastCharts forecasts={subjects} days={days} scenario={scenario} dayName={name} selected={day.day} onSelect={setPicked} />
       </Section>
 
       <div className="grid items-start gap-6 lg:grid-cols-[3fr_2fr]">
-        <Section title="Day by day" description="Choose a date to see what it is made of.">
+        <Section title="Day by day" description="All subjects together. Choose a date to see what it is made of.">
           <DataTable
             caption="Forecast by day"
             head={["Date", "Due", "New (planned)", "Est. time", "Waiting if skipped"]}
@@ -120,7 +106,8 @@ function Forecast({ data }: { data: ReviewData }) {
         Real numbers will differ. Every Again, Hard, Good or Easy answer sets a new date, new cards return within days, and missed reviews pile up. New cards are planned from your daily limit, not scheduled. Times are estimates
         {time.source === "history"
           ? ` from ${time.samples} timed answers in the last 30 days (median, long pauses left out).`
-          : ` using ${settings.fallbackSeconds} seconds per card until 10 answers have been timed.`}
+          : ` using ${settings.fallbackSeconds} seconds per card until 10 answers have been timed.`}{" "}
+        Each subject&apos;s chart uses that subject&apos;s own pace and shows no time until it has 10 timed answers; the total uses the overall pace for those subjects.
       </p>
     </div>
   );

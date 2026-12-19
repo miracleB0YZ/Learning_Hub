@@ -291,6 +291,42 @@ export function forecast(cards: readonly ReviewCard[], t: Today, days: number, p
   });
 }
 
+export interface SubjectForecast {
+  /** Null for cards whose deck and card both have no subject. */
+  subjectId: string | null;
+  rows: ForecastDay[];
+  /** Cards due in the period, overdue ones included. Each card counts once. */
+  total: number;
+  overdue: number;
+  /** Not scheduled yet, so not part of the total. */
+  newCards: number;
+  /** This subject's own pace; null until it has enough timed answers. */
+  time: TimeEstimate | null;
+}
+
+/**
+ * One forecast per subject that has cards. A card belongs to exactly one
+ * subject, so the totals add up to the forecast for all cards. Planned new
+ * cards are left out: the daily limit is shared, not split between subjects.
+ */
+export function forecastBySubject(cards: readonly ReviewCard[], events: readonly ReviewEvent[], t: Today, days: number, settings: ReviewSettings): SubjectForecast[] {
+  const groups = new Map<string | null, { cards: ReviewCard[]; events: ReviewEvent[] }>();
+  const byCard = new Map<string, ReviewEvent[]>();
+  for (const c of cards) {
+    let g = groups.get(c.subjectId);
+    if (!g) groups.set(c.subjectId, (g = { cards: [], events: [] }));
+    g.cards.push(c);
+    byCard.set(c.id, g.events);
+  }
+  for (const e of events) if (e.cardId) byCard.get(e.cardId)?.push(e);
+  return [...groups].map(([subjectId, g]) => {
+    const estimate = estimateTime(g.events, settings);
+    const time = estimate.source === "history" ? estimate : null;
+    const rows = forecast(g.cards, t, days, { newAvailable: 0, newPaused: "backlog" }, settings, time?.secondsPerCard ?? 0);
+    return { subjectId, rows, total: rows.reduce((n, r) => n + r.due + r.overdue, 0), overdue: rows[0].overdue, newCards: g.cards.filter(isNew).length, time };
+  });
+}
+
 /** The cards behind one forecast day (and, for today, the overdue ones). */
 export function cardsOnDay(cards: readonly ReviewCard[], t: Today, day: string): ReviewCard[] {
   return cards.filter((c) => !isNew(c) && (dayKey(c.due!, t.tz) === day || (day === t.key && isOverdue(c, t))));

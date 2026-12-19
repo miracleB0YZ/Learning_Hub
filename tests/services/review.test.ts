@@ -10,7 +10,7 @@ import { dailyActivity, retention, retentionEvents } from "../../lib/review/anal
 import { addDays, dayKey, todayIn } from "../../lib/review/day.ts";
 import { newStoredCard, recallEstimator, reviewCard } from "../../lib/review/scheduler.ts";
 import { DEFAULT_CONFIG, selectCards, type StudyConfig } from "../../lib/review/select.ts";
-import { cardsOnDay, forecast, planDay } from "../../lib/review/workload.ts";
+import { cardsOnDay, forecast, forecastBySubject, planDay } from "../../lib/review/workload.ts";
 import * as review from "../../lib/services/review.ts";
 import { activity, overview } from "../../lib/services/stats.ts";
 import { startLocalSupabase } from "../support/local-supabase.mjs";
@@ -212,6 +212,34 @@ describe("forecast and backlog", () => {
     if (day) assert.ok(day.due >= 1);
     await review.deleteCard(db, first.id);
     assert.equal((await run()).cards.length, 5, "deleted cards leave the forecast");
+  });
+
+  test("each stored subject gets its own forecast, and reading it writes nothing", async () => {
+    const subject = async (name: string) => {
+      const { data, error } = await db.from("subjects").insert({ name, learning_area: "engineering" }).select("id").single();
+      assert.ifError(error);
+      return data!.id as string;
+    };
+    const [maths, physics] = [await subject("Forecast maths"), await subject("Forecast physics")];
+    const run = async (days: number) => {
+      const { cards, events, settings } = await context();
+      return new Map(forecastBySubject(cards, events, today, days, settings).map((f) => [f.subjectId, f]));
+    };
+    await review.updateDeck(db, deck.id, { name: deck.name, subject_id: maths });
+    await learned(-2);
+    await learned(1);
+    await learned(12);
+    assert.deepEqual([...(await run(7)).keys()], [maths]);
+
+    // A card's own subject wins over its deck's, so the card moves and is not counted in both.
+    const moved = await learned(1);
+    await server.sql("update flashcards set subject_id = $2 where id = $1", [moved.id, physics]);
+    const before = await snapshot();
+    const week = await run(7), month = await run(30);
+    assert.equal(await snapshot(), before);
+    assert.deepEqual([week.get(maths)!.total, week.get(physics)!.total], [2, 1]);
+    assert.deepEqual([month.get(maths)!.total, month.get(physics)!.total], [3, 1]);
+    assert.deepEqual([week.get(maths)!.rows[0].overdue, week.get(maths)!.rows[1].due, month.get(maths)!.rows[12].due], [1, 1, 1]);
   });
 
   test("catching up reviews overdue cards without resetting them", async () => {
