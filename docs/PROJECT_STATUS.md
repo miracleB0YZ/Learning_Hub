@@ -24,7 +24,7 @@ production Supabase project, and no real documents were used.
 | My Notes | COMPLETE | Markdown, KaTeX maths, Thai/Japanese/Chinese text, `[[wiki links]]` with autocomplete, backlinks, broken links shown and clickable to create, links survive renames, tags, stars, source document and page, stale-edit protection. |
 | Review Center (FSRS-6) | COMPLETE | Decks, cards (basic, formula, vocabulary), FSRS-6 with 21 weights and 90% retention, next-interval preview on every grade, keyboard grading, conflict-safe submit, append-only history, stats. |
 | Knowledge Workspace: Graph | COMPLETE | Built only from stored links and relationships: notes, textbooks, cited PDF pages, formulas, vocabulary, flashcards that have a source, optional subjects. Global view and local view (1 to 3 steps), search, filters by area, subject and type, unconnected items on or off, highlighting, typed relationships (add/remove), "on canvas boards" list. Checked with 1,500 synthetic notes. |
-| Knowledge Workspace: Canvas | COMPLETE (code) / BLOCKED (images in production) | Text, note, textbook, PDF page, formula, vocabulary, image and group cards; move, resize, multi-select, undo/redo, labelled connections with direction, colours, duplicate; boards can be created, renamed, duplicated and deleted. Saves only what changed and retries after a failure. Connections are visual only unless "Add to graph" is used. Images need migration 4. |
+| Knowledge Workspace: Canvas | COMPLETE | Text, note, textbook, PDF page, formula, vocabulary, image and group cards; move, resize, multi-select, undo/redo, labelled connections with direction, colours, duplicate; boards can be created, renamed, duplicated and deleted. Saves only what changed and retries after a failure. Connections are visual only unless "Add to graph" is used. |
 | Formulas and vocabulary | COMPLETE | LaTeX preview, readings, meanings, examples, language, source page. |
 | Global search | COMPLETE | Titles and text of notes, cards, formulas, vocabulary, bookmarks, boards, documents metadata. Text inside PDFs is searched from the reader, not globally. |
 | Dashboard and Learning Progress | COMPLETE | Continue reading, due reviews, recent items, connections, 30-day activity (with table view), per-subject counts. Only stored data is shown. |
@@ -34,13 +34,8 @@ production Supabase project, and no real documents were used.
 
 ## Blockers that need the owner
 
-0. **Apply migration 4 to production** (`20261219090000_canvas_images.sql`) to use
-   images on boards. It widens two checks on `canvas_nodes` and adds a private
-   `canvas-images` bucket; no rows change. Everything else works without it.
-
-1. **Apply migrations 2 and 3 to production** (`20261218170000_single_owner_guard.sql`,
-   `20261218180000_learning_workspace.sql`). Both only add objects. Not applied
-   because the work order forbids changing production without approval.
+1. ~~Apply the migrations to production~~: done. All four are recorded in
+   production (checked 2026-12-19).
 2. **Turn off public sign-ups** in Supabase → Authentication → Sign In /
    Providers ("Allow new users to sign up"). The production smoke test
    (`npm run test:supabase`) fails until this is done.
