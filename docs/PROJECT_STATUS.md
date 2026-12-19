@@ -21,7 +21,7 @@ production Supabase project, and no real documents were used.
 | My Library | COMPLETE | Private upload with progress, PDF-only and 50 MB checks, header check, SHA-256 duplicate warning, per-page text detection, subjects, tags, collections, search, sort, delete with confirmation. |
 | Study Reader | COMPLETE | Progressive page rendering, page jump, prev/next, zoom, fit width/page, full screen, outline, in-document search with highlighted matches, resume position across devices with a "newer position on another device" prompt, scanned/image-only page notices, `?page=` deep links. |
 | Highlights and annotations | COMPLETE | Text highlights in 4 colours with comments; area highlights for diagrams and scanned pages; page notes; bookmarks; "linked note" and "flashcard" from a highlight. Highlights can't span two pages (the reader says so). |
-| Sticky notes on PDF pages | COMPLETE (code) / BLOCKED (migration) | Several per page, five colours, Markdown, maths and checklists, drag, resize, minimize, show/hide, a manager panel, autosave with drafts kept on the device. Each one is also a note in My Notes. Needs `20261219180000_sticky_notes.sql`; until then the rest of the reader works and the sticky tool says it isn't switched on. |
+| Sticky notes on PDF pages | COMPLETE | Several per page, five colours, Markdown, maths and checklists, drag, resize, minimize, show/hide, a manager panel, autosave with drafts kept on the device. Each one is also a note in My Notes. |
 | My Notes | COMPLETE | Markdown, KaTeX maths, Thai/Japanese/Chinese text, `[[wiki links]]` with autocomplete, backlinks, broken links shown and clickable to create, links survive renames, tags, stars, source document and page, stale-edit protection. |
 | Review Center (FSRS-6) | COMPLETE | Decks, cards (basic, formula, vocabulary), FSRS-6 with 21 weights and 90% retention, next-interval preview on every grade, keyboard grading, conflict-safe submit, append-only history, stats. |
 | Review management | COMPLETE | Daily dashboard, daily limits, 7/14/30-day forecast, Study Ahead (practice or early review), Custom Study, backlog with Catch-Up Mode, resumable sessions, statistics, settings with time zone. |
@@ -36,10 +36,8 @@ production Supabase project, and no real documents were used.
 
 ## Blockers that need the owner
 
-1. ~~Apply the migrations to production~~: done. All five are recorded in
+1. ~~Apply the migrations to production~~: done. All six are recorded in
    production (checked 2026-12-19).
-   Waiting for approval: `20261219180000_sticky_notes.sql`. It only adds
-   (an enum value, two columns, checks, an index, a function and a trigger).
 2. **Turn off public sign-ups** in Supabase → Authentication → Sign In /
    Providers ("Allow new users to sign up"). The production smoke test
    (`npm run test:supabase`) fails until this is done.
