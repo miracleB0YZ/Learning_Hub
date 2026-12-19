@@ -1,12 +1,15 @@
 "use client";
 
-import { GraduationCap, Menu, MoreHorizontal, Search, X } from "lucide-react";
+import { ChevronDown, GraduationCap, Menu, MoreHorizontal, Search, Wrench, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { type ReactNode, Suspense, useEffect, useState } from "react";
+import { type ReactNode, Suspense, useCallback, useEffect, useId, useState } from "react";
 import { AccountMenu } from "@/components/auth/account-menu";
-import { ReaderOriginTracker } from "@/components/reader/reader-origin";
-import { AREA_NAV, isActive, MAIN_NAV, type NavItem } from "@/lib/navigation";
+import { markResuming, ReaderOriginTracker } from "@/components/reader/reader-origin";
+import { useLocalValue } from "@/lib/hooks/use-local-value";
+import { AREA_NAV, isActive, MAIN_NAV, type NavItem, navTarget, TOOLS_NAV } from "@/lib/navigation";
+import { useReaderSession } from "@/lib/reader/session";
+import { OpenNavigationContext } from "./open-navigation";
 
 /** Search box entry in the sidebar; Ctrl/Cmd+K opens search from anywhere. */
 function SearchEntry() {
@@ -49,11 +52,13 @@ function Brand() {
 
 function NavLink({ item, pathname, onNavigate }: { item: NavItem; pathname: string; onNavigate?: () => void }) {
   const active = isActive(pathname, item.href);
+  const href = navTarget(item.href, useReaderSession());
   const Icon = item.icon;
   return (
     <Link
-      href={item.href}
+      href={href}
       onClick={onNavigate}
+      onNavigate={href === item.href ? undefined : markResuming}
       aria-current={active ? "page" : undefined}
       className={`flex items-center gap-3 rounded-[var(--radius-control)] px-3 py-2 text-sm transition-colors ${
         active ? "bg-blue-soft font-medium text-navy" : "text-muted hover:bg-canvas hover:text-ink"
@@ -104,7 +109,44 @@ function NavList({ pathname, onNavigate }: { pathname: string; onNavigate?: () =
           ))}
         </ul>
       </div>
+      <StudyTools pathname={pathname} onNavigate={onNavigate} />
     </nav>
+  );
+}
+
+/** Secondary pages, one line high until opened. The choice is remembered on this device. */
+function StudyTools({ pathname, onNavigate }: { pathname: string; onNavigate?: () => void }) {
+  const [saved, setSaved] = useLocalValue("mlh:study-tools-open");
+  const listId = useId();
+  const open = saved === "1";
+  const current = TOOLS_NAV.find((i) => isActive(pathname, i.href));
+  const highlight = current && !open;
+  return (
+    <div className="border-t border-line pt-3">
+      <button
+        type="button"
+        onClick={() => setSaved(open ? null : "1")}
+        aria-expanded={open}
+        aria-controls={listId}
+        className={`flex w-full items-center gap-3 rounded-[var(--radius-control)] px-3 py-2 text-left text-sm transition-colors ${
+          highlight ? "bg-blue-soft font-medium text-navy" : "text-muted hover:bg-canvas hover:text-ink"
+        }`}
+      >
+        <Wrench className={`size-4.5 shrink-0 ${highlight ? "text-blue" : ""}`} aria-hidden />
+        <span className="min-w-0 flex-1">
+          Study Tools
+          {highlight && <span className="block truncate text-xs font-normal text-muted">{current.label}</span>}
+        </span>
+        <ChevronDown className={`size-4 shrink-0 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
+      </button>
+      <ul id={listId} hidden={!open} className="mt-0.5 pl-3">
+        {TOOLS_NAV.map((item) => (
+          <li key={item.href}>
+            <NavLink item={item} pathname={pathname} onNavigate={onNavigate} />
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -114,22 +156,25 @@ function CurrentBottomNav({ onMore }: { onMore: () => void }) {
 
 function BottomNav({ pathname, onMore }: { pathname: string; onMore: () => void }) {
   const mobileItems = MAIN_NAV.filter((i) => i.mobilePrimary);
+  const openBook = useReaderSession();
   return (
         <ul className="grid grid-cols-5">
           {mobileItems.map((item) => {
             const active = isActive(pathname, item.href);
+            const href = navTarget(item.href, openBook);
             const Icon = item.icon;
             return (
               <li key={item.href}>
                 <Link
-                  href={item.href}
+                  href={href}
+                  onNavigate={href === item.href ? undefined : markResuming}
                   aria-current={active ? "page" : undefined}
                   className={`flex h-14 flex-col items-center justify-center gap-0.5 text-[11px] ${
                     active ? "font-medium text-blue" : "text-muted"
                   }`}
                 >
                   <Icon className="size-5" aria-hidden />
-                  {item.label.replace("My ", "").replace(" Center", "")}
+                  {item.label.replace(/^(My|Study) /, "")}
                 </Link>
               </li>
             );
@@ -165,6 +210,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [drawerOpen]);
 
   const closeDrawer = () => setDrawerOpen(false);
+  const openDrawer = useCallback(() => setDrawerOpen(true), []);
 
   return (
     <div className="min-h-dvh">
@@ -205,9 +251,9 @@ export function AppShell({ children }: { children: ReactNode }) {
         </Link>
       </header>
 
-      {/* Navigation drawer (tablet and mobile) */}
+      {/* Navigation drawer: tablet and mobile, and over the full-screen reader on any size */}
       {drawerOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="Navigation">
+        <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label="Navigation">
           <button
             type="button"
             className="absolute inset-0 bg-ink/30"
@@ -240,7 +286,9 @@ export function AppShell({ children }: { children: ReactNode }) {
       )}
 
       <main className="pb-24 lg:pb-10 lg:pl-64">
-        <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">{children}</div>
+        <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+          <OpenNavigationContext value={openDrawer}>{children}</OpenNavigationContext>
+        </div>
       </main>
 
       {/* Mobile bottom navigation */}

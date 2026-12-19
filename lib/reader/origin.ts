@@ -21,13 +21,14 @@ export function isValidOrigin(url: string | null | undefined): url is string {
  * The origin to remember when a reader page is shown.
  *
  * - Opened by a link: the page that had the link.
- * - Browser Back/Forward to the reader, or a refresh: keep what was remembered.
+ * - Browser Back/Forward to the reader, a refresh, or returning from the menu
+ *   to a book that is still open: keep what was remembered.
  * - Opened directly (typed address, bookmark, new tab): nothing to return to.
  */
-export function originOnOpen(p: { previous: string | null; viaHistory: boolean; loadType: string; stored: string | null }): string | null {
+export function originOnOpen(p: { previous: string | null; viaHistory: boolean; resumed?: boolean; loadType: string; stored: string | null }): string | null {
   const stored = isValidOrigin(p.stored) ? p.stored : null;
   if (p.previous === null) return p.loadType === "reload" || p.loadType === "back_forward" ? stored : null;
-  if (p.viaHistory) return stored;
+  if (p.viaHistory || p.resumed) return stored;
   return isValidOrigin(p.previous) ? p.previous : stored;
 }
 

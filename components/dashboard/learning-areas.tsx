@@ -17,7 +17,7 @@ export function LearningAreasSummary() {
         const subjects = state.status === "ready" ? state.subjects.filter((s) => s.learningArea === area.id) : [];
         const tone = area.accent === "blue" ? "bg-blue-soft text-blue" : "bg-green-soft text-green";
         return (
-          <li key={area.id}>
+          <li key={area.id} className="min-w-0">
             <Link
               href={`/learn/${area.id}`}
               className="group flex items-center gap-4 rounded-[var(--radius-card)] border border-line p-4 transition-colors hover:border-blue/40 hover:bg-canvas"
