@@ -2,9 +2,9 @@
 
 import { BookOpen, FileUp, FolderPlus, Library, Pencil, Search, Trash2 } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { CloudRequired, ErrorBlock, LoadingBlock } from "@/components/data/states";
-import { SubjectSelect, useSubjectName } from "@/components/subjects/subject-select";
+import { SubjectSelect, useSubjectLanguage, useSubjectName } from "@/components/subjects/subject-select";
 import { Button, LinkButton } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -12,12 +12,14 @@ import { Label, Select, TextInput } from "@/components/ui/fields";
 import { PageHeader } from "@/components/ui/page-header";
 import { useAsync, useDebouncedValue } from "@/lib/hooks/use-async";
 import { useDb } from "@/lib/hooks/use-db";
+import { useLocalValue } from "@/lib/hooks/use-local-value";
 import { formatBytes } from "@/lib/library/pdf-validate";
+import { DOCUMENT_SORTS, parseDocumentSort, sortDocuments } from "@/lib/library/sort";
 import {
   allDocumentTags,
   createCollection,
   deleteCollection,
-  type DocumentSort,
+  type DocumentRecord,
   listCollections,
   listDocuments,
   renameCollection,
@@ -31,15 +33,21 @@ export function LibraryView() {
   const [subjectId, setSubjectId] = useState<string | null>(null);
   const [collectionId, setCollectionId] = useState<string | null>(null);
   const [tag, setTag] = useState<string | null>(null);
-  const [sort, setSort] = useState<DocumentSort>("created");
+  const [savedSort, setSavedSort] = useLocalValue("library-sort");
+  const sort = parseDocumentSort(savedSort);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [collectionDialog, setCollectionDialog] = useState<{ mode: "create" } | { mode: "rename" | "delete"; id: string; name: string } | null>(null);
   const q = useDebouncedValue(search, 250);
   const subjectName = useSubjectName();
+  const languageOf = useSubjectLanguage();
 
-  const docs = useAsync(() => (db ? listDocuments(db, { search: q, subjectId, collectionId, tag, sort }) : Promise.resolve([])), [db, q, subjectId, collectionId, tag, sort]);
+  const docs = useAsync(() => (db ? listDocuments(db, { search: q, subjectId, collectionId, tag }) : Promise.resolve([])), [db, q, subjectId, collectionId, tag]);
   const collections = useAsync(() => (db ? listCollections(db) : Promise.resolve([])), [db]);
   const tags = useAsync(() => (db ? allDocumentTags(db) : Promise.resolve([])), [db, docs.data?.length]);
+
+  // Every match is loaded, so changing the order needs no request.
+  const list = useMemo(() => sortDocuments(docs.data ?? [], sort, languageOf), [docs.data, sort, languageOf]);
+  const hasAuthors = useMemo(() => (docs.data ?? []).some((d) => d.author), [docs.data]);
 
   if (!db) {
     return (
@@ -51,7 +59,6 @@ export function LibraryView() {
   }
 
   const filtering = Boolean(q || subjectId || collectionId || tag);
-  const list = docs.data ?? [];
 
   return (
     <div>
@@ -73,10 +80,12 @@ export function LibraryView() {
               <TextInput aria-label="Search titles, authors and descriptions" placeholder="Search title, author, description" value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9" />
             </div>
             <SubjectSelect id="lib-subject" value={subjectId} onChange={setSubjectId} emptyLabel="All subjects" />
-            <Select aria-label="Sort" value={sort} onChange={(e) => setSort(e.target.value as DocumentSort)}>
-              <option value="created">Newest first</option>
-              <option value="accessed">Recently opened</option>
-              <option value="title">Title A–Z</option>
+            <Select aria-label="Sort" value={sort} onChange={(e) => setSavedSort(e.target.value)}>
+              {DOCUMENT_SORTS.filter((s) => s.value !== "author" || hasAuthors || sort === "author").map((s) => (
+                <option key={s.value} value={s.value}>
+                  {s.label}
+                </option>
+              ))}
             </Select>
           </div>
           {(tags.data?.length ?? 0) > 0 && (
@@ -117,23 +126,7 @@ export function LibraryView() {
           {list.length > 0 && (
             <ul className="divide-y divide-line overflow-hidden rounded-[var(--radius-card)] border border-line bg-surface" aria-busy={docs.status === "loading"}>
               {list.map((d) => (
-                <li key={d.id} className="flex items-center gap-3 p-3 sm:p-4">
-                  <span className="flex h-12 w-9 shrink-0 items-center justify-center rounded border border-line bg-canvas text-[10px] font-semibold text-muted" aria-hidden>
-                    PDF
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <Link href={`/library/${d.id}`} className="block truncate font-medium text-ink hover:text-blue">
-                      {d.title}
-                    </Link>
-                    <p className="truncate text-xs text-muted">
-                      {[d.author, subjectName(d.subject_id), d.page_count ? `${d.page_count} pages` : null, formatBytes(d.file_size)].filter(Boolean).join(" · ")}
-                    </p>
-                  </div>
-                  <StatusBadge status={d.status} />
-                  <LinkButton href={`/reader/${d.id}`} size="sm" variant="secondary" className={d.status === "ready" ? "" : "pointer-events-none opacity-50"}>
-                    <BookOpen className="size-3.5" aria-hidden /> <span className="hidden sm:inline">Read</span>
-                  </LinkButton>
-                </li>
+                <DocumentRow key={d.id} d={d} subject={subjectName(d.subject_id)} />
               ))}
             </ul>
           )}
@@ -191,6 +184,29 @@ export function LibraryView() {
     </div>
   );
 }
+
+/** Memoised, and skipped by the browser while off screen, so large libraries stay quick to re-sort and search. */
+const DocumentRow = memo(function DocumentRow({ d, subject }: { d: DocumentRecord; subject: string | null }) {
+  return (
+    <li className="[contain-intrinsic-size:auto_4.75rem] [content-visibility:auto] flex items-center gap-3 p-3 sm:p-4">
+      <span className="flex h-12 w-9 shrink-0 items-center justify-center rounded border border-line bg-canvas text-[10px] font-semibold text-muted" aria-hidden>
+        PDF
+      </span>
+      <div className="min-w-0 flex-1">
+        <Link href={`/library/${d.id}`} className="block truncate font-medium text-ink hover:text-blue">
+          {d.title}
+        </Link>
+        <p className="truncate text-xs text-muted">
+          {[d.author, subject, d.page_count ? `${d.page_count} pages` : null, formatBytes(d.file_size)].filter(Boolean).join(" · ")}
+        </p>
+      </div>
+      <StatusBadge status={d.status} />
+      <LinkButton href={`/reader/${d.id}`} size="sm" variant="secondary" className={d.status === "ready" ? "" : "pointer-events-none opacity-50"}>
+        <BookOpen className="size-3.5" aria-hidden /> <span className="hidden sm:inline">Read</span>
+      </LinkButton>
+    </li>
+  );
+});
 
 function CollectionDialog({
   state,

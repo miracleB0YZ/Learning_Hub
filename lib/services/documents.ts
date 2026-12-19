@@ -1,4 +1,5 @@
-import { cleanTags, type Db, currentUserId, friendlyError, likePattern, must } from "./db.ts";
+import { type DocumentSort, sortDocuments } from "../library/sort.ts";
+import { cleanTags, type Db, currentUserId, fetchAll, friendlyError, likePattern, must } from "./db.ts";
 
 export const BUCKET = "documents";
 
@@ -40,37 +41,53 @@ export interface DocumentRecord {
 export const DOCUMENT_COLUMNS =
   "id, title, author, description, subject_id, storage_path, original_filename, file_size, sha256, page_count, status, processing_error, capabilities, tags, last_accessed_at, created_at, updated_at";
 
-export type DocumentSort = "title" | "created" | "accessed";
-
 export interface DocumentQuery {
   search?: string;
   subjectId?: string | null;
   collectionId?: string | null;
   tag?: string | null;
   sort?: DocumentSort;
+  /** Without a limit, every match is returned. */
   limit?: number;
 }
 
+// Ids go in the request address, so they are sent in groups.
+const ID_CHUNK = 100;
+
 export async function listDocuments(db: Db, q: DocumentQuery = {}): Promise<DocumentRecord[]> {
-  let ids: string[] | null = null;
+  const sort = q.sort ?? "created";
+  const matching = (ids?: string[]) => {
+    let query = db.from("documents").select(DOCUMENT_COLUMNS);
+    if (ids) query = query.in("id", ids);
+    if (q.subjectId) query = query.eq("subject_id", q.subjectId);
+    if (q.tag) query = query.contains("tags", [q.tag]);
+    if (q.search?.trim()) {
+      const p = likePattern(q.search.trim());
+      query = query.or(`title.ilike.${p},author.ilike.${p},description.ilike.${p},original_filename.ilike.${p}`);
+    }
+    return query;
+  };
+
+  // The database can pick the latest few by date; titles need the whole set.
+  if (q.limit && !q.collectionId && (sort === "created" || sort === "accessed")) {
+    const column = sort === "created" ? "created_at" : "last_accessed_at";
+    return must(await matching().order(column, { ascending: false, nullsFirst: false }).order("id").limit(q.limit)) as DocumentRecord[];
+  }
+
+  let rows: DocumentRecord[];
   if (q.collectionId) {
-    const rows = must(await db.from("document_collections").select("document_id").eq("collection_id", q.collectionId));
-    ids = (rows as { document_id: string }[]).map((r) => r.document_id);
-    if (ids.length === 0) return [];
+    const collectionId = q.collectionId;
+    const links = await fetchAll<{ document_id: string }>((from, to) =>
+      db.from("document_collections").select("document_id").eq("collection_id", collectionId).order("document_id").range(from, to),
+    );
+    const ids = links.map((l) => l.document_id);
+    const chunks = Array.from({ length: Math.ceil(ids.length / ID_CHUNK) }, (_, i) => ids.slice(i * ID_CHUNK, (i + 1) * ID_CHUNK));
+    rows = (await Promise.all(chunks.map(async (chunk) => must(await matching(chunk)) as DocumentRecord[]))).flat();
+  } else {
+    rows = await fetchAll<DocumentRecord>((from, to) => matching().order("id").range(from, to));
   }
-  let query = db.from("documents").select(DOCUMENT_COLUMNS);
-  if (ids) query = query.in("id", ids);
-  if (q.subjectId) query = query.eq("subject_id", q.subjectId);
-  if (q.tag) query = query.contains("tags", [q.tag]);
-  if (q.search?.trim()) {
-    const p = likePattern(q.search.trim());
-    query = query.or(`title.ilike.${p},author.ilike.${p},description.ilike.${p},original_filename.ilike.${p}`);
-  }
-  if (q.sort === "title") query = query.order("title", { ascending: true });
-  else if (q.sort === "accessed") query = query.order("last_accessed_at", { ascending: false, nullsFirst: false });
-  else query = query.order("created_at", { ascending: false });
-  query = query.limit(q.limit ?? 500);
-  return must(await query) as DocumentRecord[];
+  const sorted = sortDocuments(rows, sort);
+  return q.limit ? sorted.slice(0, q.limit) : sorted;
 }
 
 export async function getDocument(db: Db, id: string): Promise<DocumentRecord | null> {

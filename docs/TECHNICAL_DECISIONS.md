@@ -22,6 +22,15 @@
 - PDF.js runs with `isEvalSupported: false` and no XFA; links in PDFs open in
   a new tab with `noopener`. Notes never render raw HTML.
 
+## Library order
+- My Library opens sorted by title, A–Z (`lib/library/sort.ts`). Another choice
+  is remembered on the device; picking "Title: A–Z" goes back to the default.
+- Sorting runs in the browser on every matching book, because one Postgres
+  collation can't order Thai, Japanese and Chinese each by their own rules.
+- Mixed libraries list English and other scripts first, then Thai, Japanese and
+  Chinese. Titles with kana are Japanese; titles in Chinese characters alone
+  follow their subject's language, or else count as Chinese.
+
 ## Reading position
 - Stored per document in `reading_progress` with page, offset within the page,
   zoom, fit mode, device id and the **client timestamp**.

@@ -2,7 +2,7 @@
 
 import { Bookmark as BookmarkIcon, BookOpenText, Highlighter, Layers, NotebookPen, Pencil, Search, Trash2, X } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Outline } from "react-pdf";
 import { Button } from "@/components/ui/button";
 import { TextArea, TextInput } from "@/components/ui/fields";
@@ -10,6 +10,12 @@ import type { SearchHit } from "@/lib/reader/text-search";
 import { type Annotation, type Bookmark, HIGHLIGHT_COLORS, type HighlightColor } from "@/lib/services/annotations";
 
 export type PanelTab = "contents" | "bookmarks" | "highlights" | "search";
+
+/** A comment that has been typed but not saved yet. */
+export interface CommentDraft {
+  annotation: Annotation;
+  note: string;
+}
 
 const TABS: { id: PanelTab; label: string; icon: typeof Layers }[] = [
   { id: "contents", label: "Contents", icon: Layers },
@@ -33,6 +39,7 @@ interface Props {
   onSelect: (a: Annotation | null) => void;
   onUpdateAnnotation: (a: Annotation, patch: { color?: HighlightColor; note?: string }) => Promise<void>;
   onDeleteAnnotation: (a: Annotation) => void;
+  onCommentDraft: (d: CommentDraft | null) => void;
   searchSupported: "all" | "partial" | "none" | "unknown";
   query: string;
   onQuery: (q: string) => void;
@@ -167,9 +174,14 @@ function Annotations(p: Props) {
   );
 }
 
-function AnnotationEditor({ a, documentId, documentTitle, onUpdateAnnotation, onDeleteAnnotation }: Props & { a: Annotation }) {
+function AnnotationEditor({ a, documentId, documentTitle, onUpdateAnnotation, onDeleteAnnotation, onCommentDraft }: Props & { a: Annotation }) {
   const [note, setNote] = useState(a.note);
   const [saving, setSaving] = useState(false);
+  // Tell the reader about unsaved text, so leaving the book can save it.
+  useEffect(() => {
+    onCommentDraft(note === a.note ? null : { annotation: a, note });
+    return () => onCommentDraft(null);
+  }, [a, note, onCommentDraft]);
   const quote = a.selected_text ?? "";
   const noteHref = `/notes/new?${new URLSearchParams({
     title: quote ? quote.slice(0, 60) : `${documentTitle} p. ${a.page}`,
