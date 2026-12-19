@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, BookOpen, Eye, Link2, PencilLine, Star, Trash2, Unlink } from "lucide-react";
+import { ArrowLeft, BookOpen, Eye, Link2, PencilLine, Star, StickyNote, Trash2, Unlink } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
@@ -16,6 +16,7 @@ import { useDb } from "@/lib/hooks/use-db";
 import { linkQueryAt, linkTargets, normalizeTitle } from "@/lib/notes/wiki-links";
 import { listDocuments } from "@/lib/services/documents";
 import { backlinks, createNote, deleteNote, getNote, type Note, type NoteInput, noteTitles, updateNote } from "@/lib/services/notes";
+import { isStickyPlace, stickyHref } from "@/lib/services/stickies";
 import { MarkdownView } from "./markdown-view";
 
 export interface NewNoteDefaults {
@@ -71,6 +72,8 @@ function NoteEditor({ initial, defaults }: { initial: Note | null; defaults?: Ne
 
   const titles = useAsync(() => noteTitles(db), [db, saved?.updated_at]);
   const docs = useAsync(() => listDocuments(db, { sort: "title" }), [db]);
+  // A sticky note's book and page follow its place in the Reader, so they aren't edited here.
+  const sticky = useAsync(() => (annotationId ? isStickyPlace(db, annotationId) : Promise.resolve(false)), [db, annotationId]).data;
   const links = useAsync(() => (saved ? backlinks(db, saved.id) : Promise.resolve([])), [db, saved?.id, saved?.updated_at]);
 
   const input: NoteInput = {
@@ -323,6 +326,15 @@ function NoteEditor({ initial, defaults }: { initial: Note | null; defaults?: Ne
                   placeholder="e.g. exam, chapter-3"
                 />
               </div>
+              {sticky && documentId && saved ? (
+                <div className="text-sm">
+                  <p className="flex items-center gap-1.5 text-muted"><StickyNote className="size-4 shrink-0" aria-hidden /> Sticky note in {linkedDoc?.title ?? "a document"}, page {page}</p>
+                  <Link href={stickyHref(documentId, Number(page), saved.id)} className="mt-1 inline-flex items-center gap-1.5 text-blue hover:underline">
+                    <BookOpen className="size-4" aria-hidden /> Show it on the page
+                  </Link>
+                </div>
+              ) : (
+              <>
               <div>
                 <Label htmlFor={`${uid}-doc`} hint="optional">Source document</Label>
                 <Select id={`${uid}-doc`} value={documentId ?? ""} onChange={(e) => setDocumentId(e.target.value || null)}>
@@ -342,6 +354,8 @@ function NoteEditor({ initial, defaults }: { initial: Note | null; defaults?: Ne
                 <Link href={`/reader/${linkedDoc.id}${page ? `?page=${page}` : ""}`} className="inline-flex items-center gap-1.5 text-sm text-blue hover:underline">
                   <BookOpen className="size-4" aria-hidden /> Open {page ? `page ${page}` : "document"} in Study Reader
                 </Link>
+              )}
+              </>
               )}
             </div>
           </Section>
@@ -397,7 +411,7 @@ function NoteEditor({ initial, defaults }: { initial: Note | null; defaults?: Ne
       {saved && (
         <Dialog open={confirmDelete} title="Delete this note?" onClose={() => setConfirmDelete(false)}>
           <p className="mb-4 text-sm text-muted">
-            <strong className="text-ink">{saved.title}</strong> will be permanently deleted. Links to it from other notes will show as missing. This can&apos;t be undone.
+            <strong className="text-ink">{saved.title}</strong> will be permanently deleted{sticky ? ", also from its page in the book" : ""}. Links to it from other notes will show as missing. This can&apos;t be undone.
           </p>
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setConfirmDelete(false)}>Cancel</Button>

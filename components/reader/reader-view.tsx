@@ -23,7 +23,10 @@ const URL_SECONDS = 6 * 60 * 60;
 export function ReaderView({ documentId }: { documentId: string }) {
   const db = useDb();
   // ?page=N (from notes, search and flashcards) opens at that page instead of the saved position.
-  const requested = Number(useSearchParams().get("page"));
+  const params = useSearchParams();
+  const requested = Number(params.get("page"));
+  // &note=ID (from search and My Notes) also goes to that sticky note.
+  const noteId = params.get("note");
   const startPage = Number.isInteger(requested) && requested > 0 ? requested : null;
   const data = useAsync(async () => {
     if (!db) return null;
@@ -56,7 +59,7 @@ export function ReaderView({ documentId }: { documentId: string }) {
   const initial = startPage
     ? { ...(progress ?? { document_id: doc.id, zoom: null, fit_mode: null, device_id: null, client_updated_at: new Date(0).toISOString(), updated_at: "" }), page: startPage, page_offset: 0 }
     : progress;
-  return <PdfReader key={startPage ?? "saved"} db={db} doc={doc} url={url} initial={initial} onUrlExpired={data.reload} />;
+  return <PdfReader key={`${startPage ?? "saved"}:${noteId ?? ""}`} db={db} doc={doc} url={url} initial={initial} openNoteId={noteId} onUrlExpired={data.reload} />;
 }
 
 function ReaderSkeleton() {

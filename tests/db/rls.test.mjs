@@ -261,3 +261,80 @@ describe("canvas images migration", () => {
     await expectDenied(INTRUDER, "insert into canvas_nodes (board_id, node_type) values ($1, 'text')", [BOARD]);
   });
 });
+
+describe("sticky notes migration", () => {
+  const DOC = "20000000-0000-4000-8000-000000000001";
+  const A = (n) => `40000000-0000-4000-8000-00000000000${n}`;
+  const N = (n) => `50000000-0000-4000-8000-00000000000${n}`;
+  const RECT = { x: 0.1, y: 0.2, w: 0.3, h: 0.2 };
+  const create = (n, o = {}) =>
+    db.query("select public.create_sticky_note($1, $2, $3, $4, $5, $6, $7, $8, $9)", [A(n), N(n), o.doc ?? DOC, 24, o.color ?? "yellow", JSON.stringify(o.rect ?? RECT), false, o.title ?? "", o.content ?? "V = IR"]);
+
+  test("a sticky note is one note and one place on the page, created together", async () => {
+    await as(OWNER, async () => {
+      await create(1);
+      const [n] = await rows("select n.title, n.content, n.document_id, n.page, n.annotation_id, a.kind::text, a.auto_title, a.rects, n.user_id from notes n join annotations a on a.id = n.annotation_id");
+      assert.deepEqual(n, { title: "Owner book p. 24 sticky note", content: "V = IR", document_id: DOC, page: 24, annotation_id: A(1), kind: "sticky_note", auto_title: "Owner book p. 24 sticky note", rects: [RECT], user_id: OWNER });
+    });
+  });
+
+  test("repeating a request changes nothing, and untitled notes get different names", async () => {
+    await as(OWNER, async () => {
+      await create(1);
+      await create(1, { content: "again" });
+      await create(2);
+      await create(3, { title: "Own title" });
+      const r = await rows("select title, content from notes order by id");
+      assert.deepEqual(r.map((x) => x.title), ["Owner book p. 24 sticky note", "Owner book p. 24 sticky note 2", "Own title"]);
+      assert.equal(r[0].content, "V = IR");
+    });
+  });
+
+  test("deleting the note takes it off the page; taking it off the page keeps the note", async () => {
+    await as(OWNER, async () => {
+      await create(1);
+      await create(2);
+      await db.query("delete from notes where id = $1", [N(1)]);
+      await db.query("delete from annotations where id = $1", [A(2)]);
+      assert.equal((await rows("select id from annotations")).length, 0);
+      assert.deepEqual(await rows("select id, content, annotation_id, page from notes"), [{ id: N(2), content: "V = IR", annotation_id: null, page: 24 }]);
+      // Put back on the page: the same note, not a copy.
+      await create(2, { content: "ignored" });
+      assert.deepEqual(await rows("select id, content, annotation_id from notes"), [{ id: N(2), content: "V = IR", annotation_id: A(2) }]);
+    });
+  });
+
+  test("deleting a note made from a highlight keeps the highlight", async () => {
+    await as(OWNER, async () => {
+      await db.query("insert into annotations (id, document_id, page, kind, note) values ($1, $2, 1, 'page_note', 'x')", [A(5), DOC]);
+      await db.query("insert into notes (title, annotation_id) values ('From a page note', $1)", [A(5)]);
+      await db.query("delete from notes");
+      assert.equal((await rows("select id from annotations")).length, 1);
+    });
+  });
+
+  test("the place must lie on the page, and other annotations keep their rules", async () => {
+    for (const rect of [{ ...RECT, x: 0.9 }, { ...RECT, y: -0.1 }, { ...RECT, w: 0 }, { x: 0.1, y: 0.1 }])
+      await assert.rejects(as(OWNER, () => create(1, { rect })), /annotations_sticky_note_check/);
+    await as(OWNER, () => create(1, { color: "purple" }));
+    await assert.rejects(as(OWNER, () => create(1, { color: "red" })), /annotations_color_check/);
+    await expectDenied(OWNER, "insert into annotations (document_id, page, kind, color) values ($1, 1, 'page_note', 'purple')", [DOC], /annotations_color_check/);
+    await expectDenied(OWNER, "insert into annotations (document_id, page, kind) values ($1, 1, 'area')", [DOC], /violates check/);
+  });
+
+  test("another account and signed-out visitors can't read, change or add sticky notes", async () => {
+    await as(OWNER, () => create(7), { keep: true });
+    const r = await as(INTRUDER, async () => ({
+      n: await rows("select id from notes"),
+      a: await rows("select id from annotations"),
+      u: await rows("update annotations set collapsed = true returning id"),
+      t: await rows("update notes set content = 'x' returning id"),
+      d: await rows("delete from notes returning id"),
+    }));
+    assert.deepEqual(Object.values(r).map((x) => x.length), [0, 0, 0, 0, 0]);
+    await assert.rejects(as(INTRUDER, () => create(8)), /no longer exists/);
+    await assert.rejects(as("anon", () => create(8)), /permission denied/);
+    await expectDenied("anon", "select * from annotations", []);
+    await as(OWNER, () => db.query("delete from notes"), { keep: true });
+  });
+});

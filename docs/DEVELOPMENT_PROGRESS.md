@@ -1,5 +1,14 @@
 # Development progress
 
+## 2026-12-19: sticky notes in the Study Reader
+
+| Task | Status | Verified by |
+|---|---|---|
+| Sticky notes on PDF pages | COMPLETE (code) | Browser, 48 desktop checks: create, edit, move, resize, minimize, colours, zoom, rotated page, autosave, outage and recovery, Exit while editing, two-device conflict, delete, highlights over and under notes. |
+| Phone, landscape and tablet | COMPLETE (emulated touch) | Browser, 23 checks. Not tested on real devices. |
+| Migration `20261219120000_sticky_notes.sql` | WRITTEN, NOT APPLIED to production | `npm run test:db` covers columns, checks, RLS, creation and deletion. |
+| Integration tests | PARTIAL | `tests/integration/sticky-notes.test.ts` passes against an in-memory stand-in. Not run against a real local Supabase (needs Docker). |
+
 ## 2026-12-19: Knowledge Workspace redesign
 
 | Task | Status | Verified by |

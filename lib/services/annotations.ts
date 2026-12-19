@@ -52,7 +52,9 @@ export async function deleteBookmark(db: Db, id: string): Promise<void> {
 }
 
 export async function listAnnotations(db: Db, documentId: string): Promise<Annotation[]> {
-  return must(await db.from("annotations").select(A_COLS).eq("document_id", documentId).order("page").order("created_at")) as Annotation[];
+  const rows = must(await db.from("annotations").select(A_COLS).eq("document_id", documentId).order("page").order("created_at")) as (Omit<Annotation, "kind"> & { kind: string })[];
+  // Sticky notes are loaded with their text by stickies.ts. Filtered here, so this also works before their migration.
+  return rows.filter((r) => r.kind !== "sticky_note") as Annotation[];
 }
 
 export async function createAnnotation(
