@@ -503,7 +503,8 @@ export async function analysePackage(blob: Blob, fileName: string, SQL: SqlJsSta
       decks: [...deckCards].map(([name, n]) => ({ name, cards: n })).sort((a, b) => a.name.localeCompare(b.name)),
       noteTypes: noteTypes.sort((a, b) => b.cards - a.cards),
       tags: [...count([...col.notes.values()].filter((n) => noteIds.has(n.id)).flatMap((n) => cleanTags(n.tags)))].map(([name, notes]) => ({ name, notes })).sort((a, b) => b.notes - a.notes || a.name.localeCompare(b.name)),
-      scriptFields: [...scriptFields.values()],
+      // In the order of the note type, as the person knows them from Anki.
+      scriptFields: [...new Set([...scriptOnly.values()].flat())].flatMap((name) => scriptFields.get(name) ?? []),
       skipped: skipped.list().map(({ key, count: n, examples }) => ({ reason: key, count: n, examples })),
       warnings: [...extra, ...warnings].sort((a, b) => b.count - a.count),
       media: [...files.values()].filter((f) => shown.has(f.file)),
