@@ -24,13 +24,13 @@ export function useDashboardData() {
     const [reading, due, docs, notes, boards, relationships, stats] = await Promise.all([
       recentReading(db, 4),
       dueCount(db),
-      listDocuments(db, { sort: "created" }),
+      listDocuments(db, { sort: "created", limit: 5 }),
       listNotes(db, { limit: 5 }),
       listBoards(db),
       listRelationships(db),
       overview(db),
     ]);
-    return { reading, due, docs: docs.slice(0, 5), notes, boards: boards.slice(0, 3), relationships: relationships.length, stats };
+    return { reading, due, docs, notes, boards: boards.slice(0, 3), relationships: relationships.length, stats };
   }, [db]);
 }
 

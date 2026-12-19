@@ -14,6 +14,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { imageOnlyPdf, textPdf } from "../fixtures/pdfs.ts";
 import * as annotations from "../../lib/services/annotations.ts";
 import * as boards from "../../lib/services/boards.ts";
+import { sortDocuments } from "../../lib/library/sort.ts";
 import * as documents from "../../lib/services/documents.ts";
 import * as knowledge from "../../lib/services/knowledge.ts";
 import * as notes from "../../lib/services/notes.ts";
@@ -129,7 +130,7 @@ describe("library", () => {
     assert.ok((await documents.listDocuments(db, { tag: "Basics" })).some((d) => d.id === doc.id));
     assert.equal((await documents.listDocuments(db, { search: "no-such-document-zzz" })).length, 0);
     const byTitle = await documents.listDocuments(db, { sort: "title" });
-    assert.deepEqual(byTitle.map((d) => d.title), [...byTitle.map((d) => d.title)].sort((a, b) => a.localeCompare(b)));
+    assert.deepEqual(byTitle.map((d) => d.title), sortDocuments(byTitle, "title").map((d) => d.title));
   });
 
   test("edit metadata and collections", async () => {

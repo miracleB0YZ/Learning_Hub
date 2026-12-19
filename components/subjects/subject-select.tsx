@@ -1,5 +1,6 @@
 "use client";
 
+import { useCallback } from "react";
 import { Select } from "@/components/ui/fields";
 import { useSubjects } from "@/lib/subjects/subjects-store";
 import { LEARNING_AREAS } from "@/lib/subjects/types";
@@ -37,4 +38,11 @@ export function SubjectSelect({ id, value, onChange, emptyLabel = "No subject", 
 export function useSubjectName(): (id: string | null | undefined) => string | null {
   const state = useSubjects();
   return (id) => (id && state.status === "ready" ? (state.subjects.find((s) => s.id === id)?.name ?? null) : null);
+}
+
+/** Looks up a subject's language code, e.g. "ja". The function only changes when the subjects do. */
+export function useSubjectLanguage(): (id: string | null) => string | undefined {
+  const state = useSubjects();
+  const subjects = state.status === "ready" ? state.subjects : null;
+  return useCallback((id) => (id ? subjects?.find((s) => s.id === id)?.languageCode : undefined), [subjects]);
 }
